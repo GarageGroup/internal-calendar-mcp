@@ -1,0 +1,4 @@
+<Solution>
+  <Project Path="src/Calendar.Mcp/Calendar.Mcp.csproj" />
+  <Project Path="src/Calendar.Mcp.Test/Calendar.Mcp.Test.csproj" />
+</Solution>
