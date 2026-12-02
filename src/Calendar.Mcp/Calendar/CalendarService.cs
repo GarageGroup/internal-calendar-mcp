@@ -13,9 +13,13 @@ internal sealed partial class CalendarService(
     IUserTokenAccessor userTokenAccessor,
     IOboTokenClient oboTokenClient,
     IGraphCalendarApi graphApi,
+    IUserTimeZoneProvider timeZoneProvider,
     CalendarMcpOption option,
     ILogger<CalendarService> logger)
 {
+    // The time zone of the user's Outlook. It is read with the first Graph token of the request
+    private TimeZoneInfo zone = option.TimeZone;
+
     private const int MaxSubjectLength = 255;
 
     private const int MaxDescriptionLength = 4000;
@@ -24,6 +28,8 @@ internal sealed partial class CalendarService(
 
     internal async ValueTask<MeetingList> ListMeetingsAsync(string from, string to, CancellationToken cancellationToken)
     {
+        var graphToken = await GetGraphTokenAsync(cancellationToken).ConfigureAwait(false);
+
         var fromUtc = ParseTime(from, nameof(from));
         var toUtc = ParseTime(to, nameof(to));
 
@@ -37,7 +43,6 @@ internal sealed partial class CalendarService(
             throw new CalendarRequestException($"The period must not be longer than {option.MaxListDays} days. Split it into shorter periods.");
         }
 
-        var graphToken = await GetGraphTokenAsync(cancellationToken).ConfigureAwait(false);
         var page = await CallGraphAsync(
             () => graphApi.GetEventsAsync(graphToken, fromUtc, toUtc, option.MaxListCount, cancellationToken)).ConfigureAwait(false);
 
@@ -46,7 +51,7 @@ internal sealed partial class CalendarService(
         var isCompact = meetings.Length > option.CompactListThreshold;
 
         return new(
-            TimeZone: option.TimeZone.Id,
+            TimeZone: zone.Id,
             Meetings: isCompact ? meetings.Select(ToCompact).ToArray() : meetings,
             HasMore: string.IsNullOrEmpty(page.NextLink) is false)
         {
@@ -56,6 +61,8 @@ internal sealed partial class CalendarService(
 
     internal async ValueTask<Meeting> CreateMeetingAsync(MeetingCreateRequest request, CancellationToken cancellationToken)
     {
+        var graphToken = await GetGraphTokenAsync(cancellationToken).ConfigureAwait(false);
+
         var subject = request.Subject?.Trim();
         if (string.IsNullOrEmpty(subject))
         {
@@ -92,9 +99,9 @@ internal sealed partial class CalendarService(
 
         // The meeting is saved in the time zone of the calendar, so a series keeps its local time over the year.
         // If the zone has no Windows name, the meeting is saved in UTC
-        var windowsTimeZone = CalendarTime.GetWindowsId(option.TimeZone);
-        var localStart = TimeZoneInfo.ConvertTimeFromUtc(startUtc, option.TimeZone);
-        var localEnd = TimeZoneInfo.ConvertTimeFromUtc(endUtc, option.TimeZone);
+        var windowsTimeZone = CalendarTime.GetWindowsId(zone);
+        var localStart = TimeZoneInfo.ConvertTimeFromUtc(startUtc, zone);
+        var localEnd = TimeZoneInfo.ConvertTimeFromUtc(endUtc, zone);
 
         var recurrence = MeetingRecurrence.Parse(
             new(request.Repeat, request.RepeatDays, request.RepeatInterval, request.RepeatUntil, request.RepeatCount),
@@ -115,15 +122,14 @@ internal sealed partial class CalendarService(
             SingleValueExtendedProperties = project?.ToExtendedProperties()
         };
 
-        var graphToken = await GetGraphTokenAsync(cancellationToken).ConfigureAwait(false);
         var created = await CallGraphAsync(() => graphApi.CreateEventAsync(graphToken, graphRequest, cancellationToken)).ConfigureAwait(false);
 
         // Microsoft Graph does not return extended properties of a created event: the saved project is the requested one.
         // The created event is returned in its own time zone, so its time is taken from the request
         return ToMeeting(created) with
         {
-            Start = CalendarTime.Format(startUtc, option.TimeZone),
-            End = CalendarTime.Format(endUtc, option.TimeZone),
+            Start = CalendarTime.Format(startUtc, zone),
+            End = CalendarTime.Format(endUtc, zone),
             Project = project,
             IsRecurring = recurrence is not null
         };
@@ -164,7 +170,7 @@ internal sealed partial class CalendarService(
 
     private DateTime ParseTime(string? value, string name)
         =>
-        CalendarTime.TryParseToUtc(value, option.TimeZone, out var utc)
+        CalendarTime.TryParseToUtc(value, zone, out var utc)
             ? utc
             : throw new CalendarRequestException($"'{name}' must be a date and time in the ISO 8601 format, for example 2026-12-01T10:00:00+03:00.");
 
@@ -220,7 +226,9 @@ internal sealed partial class CalendarService(
     {
         try
         {
-            return await oboTokenClient.GetGraphTokenAsync(userTokenAccessor.GetUserToken(), cancellationToken).ConfigureAwait(false);
+            var graphToken = await oboTokenClient.GetGraphTokenAsync(userTokenAccessor.GetUserToken(), cancellationToken).ConfigureAwait(false);
+            zone = await timeZoneProvider.GetAsync(graphToken, userTokenAccessor.GetUserEmail(), cancellationToken).ConfigureAwait(false);
+            return graphToken;
         }
         catch (OboTokenException exception)
         {
@@ -273,8 +281,8 @@ internal sealed partial class CalendarService(
         return new(
             Id: value.Id.OrEmpty(),
             Subject: value.Subject.OrEmpty(),
-            Start: start is null ? string.Empty : CalendarTime.Format(start.Value, option.TimeZone),
-            End: end is null ? string.Empty : CalendarTime.Format(end.Value, option.TimeZone),
+            Start: start is null ? string.Empty : CalendarTime.Format(start.Value, zone),
+            End: end is null ? string.Empty : CalendarTime.Format(end.Value, zone),
             IsAllDay: value.IsAllDay,
             IsCancelled: value.IsCancelled,
             Location: location,
@@ -388,10 +396,10 @@ internal sealed record class Meeting(
     // True when the user organizes the meeting. The user is never listed among the attendees
     public bool IsOrganizer { get; init; }
 
-    // The start and the title in one line: the bot shows it instead of the id when the user confirms a change
+    // The title with the start in brackets: the bot shows it instead of the id when the user confirms a change
     public string Name
         =>
-        Start.Length >= 16 ? $"{Start[..10]} {Start[11..16]} {Subject}" : Subject;
+        Start.Length >= 16 ? $"{Subject} ({Start[..10]} {Start[11..16]})" : Subject;
 }
 
 internal sealed record class MeetingAttendee(string Name, string? Response);

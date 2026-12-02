@@ -43,8 +43,8 @@ MCP-сервер календаря Outlook для агента Telegram-бот�
 (по умолчанию `<ClientId>` и `api://<ClientId>`) клиентом из `Calendar:AllowedClientIds`
 (по умолчанию сам `ClientId`). Токены v1 и v2 принимаются оба.
 
-Права Graph приложения (delegated, с admin consent): `Calendars.ReadWrite`, `User.ReadBasic.All`, `User.Read.All`
-(должность и отдел в поиске людей).
+Права Graph приложения (delegated, с admin consent): `Calendars.ReadWrite`, `User.ReadBasic.All`, `User.Read.All`,
+(должность и отдел в поиске людей), `MailboxSettings.Read` (часовой пояс Outlook пользователя: в нём встречи создаются и показываются; без права — `Calendar:TimeZoneId`).
 
 Сервер и бот используют одно App Registration — то, через которое пользователи входят в бота
 (`bot-internal-gtimesheet-signin-<среда>`). Бот берёт токен на это же приложение, сервер обменивает его на Graph.

@@ -24,6 +24,8 @@ internal interface IGraphCalendarApi
     ValueTask PostEventActionAsync(string graphToken, string eventId, string action, GraphEventActionBody? body, CancellationToken cancellationToken);
 
     ValueTask<IReadOnlyList<GraphUser>> SearchUsersAsync(string graphToken, string text, int top, CancellationToken cancellationToken);
+
+    ValueTask<string?> GetMailboxTimeZoneAsync(string graphToken, CancellationToken cancellationToken);
 }
 
 // Calls Microsoft Graph on behalf of the signed-in user. All times are requested and sent in UTC
@@ -185,6 +187,20 @@ internal sealed class GraphCalendarApi(HttpClient httpClient, Uri baseAddress) :
     }
 
     private sealed record class GraphUserPage(List<GraphUser>? Value);
+
+    // Needs MailboxSettings.Read
+    public async ValueTask<string?> GetMailboxTimeZoneAsync(string graphToken, CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(HttpMethod.Get, "me/mailboxSettings/timeZone", graphToken);
+        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+
+        var value = await response.Content.ReadFromJsonAsync<GraphStringValue>(SerializerOptions, cancellationToken).ConfigureAwait(false);
+        return value?.Value;
+    }
+
+    private sealed record class GraphStringValue(string? Value);
 
     // Extended properties are returned only when they are requested by their identifiers
     private static readonly string ProjectPropertiesExpand =

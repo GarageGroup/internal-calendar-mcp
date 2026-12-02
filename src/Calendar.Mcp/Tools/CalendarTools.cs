@@ -138,7 +138,7 @@ internal sealed class CalendarTools(CalendarService calendarService)
     [McpServerTool(Name = "list_meetings", Title = "List meetings", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Returns the meetings and other events of the user's Outlook calendar that overlap the period, ordered by start. " +
-        "Times are returned in the calendar time zone with the offset. " +
+        "Times are returned in the time zone of the user's Outlook with the offset; 'timeZone' names it. " +
         "'description' is the beginning of the meeting text. 'project' is the project, opportunity, lead or incident " +
         "saved in the meeting by this bot (its id and type are those of the Timesheet tool); it is absent for other meetings. " +
         "'isRecurring' is true for a meeting of a series. " +
@@ -147,7 +147,7 @@ internal sealed class CalendarTools(CalendarService calendarService)
         "'hasMore' is true when not all meetings fit into the answer: " +
         "ask for a shorter period then.")]
     public async Task<MeetingList> ListMeetingsAsync(
-        [Description("Start of the period in ISO 8601, for example 2026-12-01T00:00:00+03:00. Without an offset the calendar time zone is used")]
+        [Description("Start of the period in ISO 8601, for example 2026-12-01T00:00:00+03:00. Without an offset it is the time of the user's Outlook time zone")]
         string from,
         [Description("End of the period in ISO 8601, for example 2026-12-02T00:00:00+03:00. Must be later than 'from'")]
         string to,
@@ -170,7 +170,7 @@ internal sealed class CalendarTools(CalendarService calendarService)
     public async Task<Meeting> CreateMeetingAsync(
         [Description("Meeting title")]
         string subject,
-        [Description("Start in ISO 8601, for example 2026-12-01T10:00:00+03:00. Without an offset the calendar time zone is used")]
+        [Description("Start in ISO 8601, for example 2026-12-01T10:00:00+03:00. Without an offset it is the time of the user's Outlook time zone")]
         string start,
         [Description("End in ISO 8601. Must be later than 'start'")]
         string end,

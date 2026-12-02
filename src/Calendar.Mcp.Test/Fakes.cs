@@ -109,6 +109,18 @@ internal sealed class FakeGraphCalendarApi : IGraphCalendarApi
         return ValueTask.CompletedTask;
     }
 
+    public string? MailboxTimeZone { get; set; }
+
+    public Exception? MailboxTimeZoneFailure { get; set; }
+
+    public int MailboxTimeZoneCalls { get; private set; }
+
+    public ValueTask<string?> GetMailboxTimeZoneAsync(string graphToken, CancellationToken cancellationToken)
+    {
+        MailboxTimeZoneCalls++;
+        return MailboxTimeZoneFailure is null ? ValueTask.FromResult(MailboxTimeZone) : ValueTask.FromException<string?>(MailboxTimeZoneFailure);
+    }
+
     public ValueTask<IReadOnlyList<GraphUser>> SearchUsersAsync(string graphToken, string text, int top, CancellationToken cancellationToken)
     {
         Searches.Add(text);
@@ -134,6 +146,15 @@ internal sealed class FakeGraphCalendarApi : IGraphCalendarApi
             OnlineMeeting = request.IsOnlineMeeting ? new("https://teams.example/join") : null
         });
     }
+}
+
+internal sealed class FakeTimeZoneProvider : IUserTimeZoneProvider
+{
+    public TimeZoneInfo Zone { get; set; } = TimeZoneInfo.FindSystemTimeZoneById("Europe/Moscow");
+
+    public ValueTask<TimeZoneInfo> GetAsync(string graphToken, string? userKey, CancellationToken cancellationToken)
+        =>
+        ValueTask.FromResult(Zone);
 }
 
 internal static class TestOption

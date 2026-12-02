@@ -327,6 +327,6 @@ public static class CalendarChangeTest
 
         public ChangeContext()
             =>
-            Service = new(new FakeUserTokenAccessor(), new FakeOboTokenClient(), Graph, TestOption.Value, NullLogger<CalendarService>.Instance);
+            Service = new(new FakeUserTokenAccessor(), new FakeOboTokenClient(), Graph, new FakeTimeZoneProvider(), TestOption.Value, NullLogger<CalendarService>.Instance);
     }
 }

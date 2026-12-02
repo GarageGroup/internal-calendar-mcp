@@ -20,6 +20,7 @@ builder.Services
     .AddSingleton<IOboTokenClient>(static serviceProvider => CreateOboTokenClient(serviceProvider.GetRequiredService<CalendarMcpOption>()))
     .AddSingleton<IGraphCalendarApi>(static serviceProvider => new GraphCalendarApi(
         CreateHttpClient(), serviceProvider.GetRequiredService<CalendarMcpOption>().GraphBaseAddress))
+    .AddSingleton<IUserTimeZoneProvider, GraphUserTimeZoneProvider>()
     .AddScoped<CalendarService>();
 
 builder.Services

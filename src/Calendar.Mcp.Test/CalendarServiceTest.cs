@@ -48,6 +48,7 @@ public static class CalendarServiceTest
         var meeting = Assert.Single(actual.Meetings);
         Assert.Equal("2026-12-01T10:00:00+03:00", meeting.Start);
         Assert.Equal("2026-12-01T11:00:00+03:00", meeting.End);
+        Assert.Equal("Planning (2026-12-01 10:00)", meeting.Name);
         Assert.Equal("Ivan", meeting.Organizer);
         Assert.Equal(new MeetingAttendee("anna@example.com", "accepted"), Assert.Single(meeting.Attendees!));
         Assert.Equal("https://teams.example/join", meeting.JoinUrl);
@@ -66,7 +67,6 @@ public static class CalendarServiceTest
             async () => await context.Service.ListMeetingsAsync(from, to, TestContext.Current.CancellationToken));
 
         Assert.Empty(context.Graph.ListCalls);
-        Assert.Empty(context.Obo.UserTokens);
     }
 
     [Fact]
@@ -470,10 +470,12 @@ public static class CalendarServiceTest
 
         public FakeGraphCalendarApi Graph { get; } = new();
 
+        public FakeTimeZoneProvider Zone { get; } = new();
+
         public CalendarService Service { get; }
 
         public ServiceContext()
             =>
-            Service = new(new FakeUserTokenAccessor(), Obo, Graph, TestOption.Value, NullLogger<CalendarService>.Instance);
+            Service = new(new FakeUserTokenAccessor(), Obo, Graph, Zone, TestOption.Value, NullLogger<CalendarService>.Instance);
     }
 }

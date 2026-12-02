@@ -262,8 +262,8 @@ partial class CalendarService
         if (request.StartTime is not null || request.EndTime is not null)
         {
             var oldStart = TimeZoneInfo.ConvertTimeFromUtc(
-                CalendarTime.ParseGraphUtc(master.Start) ?? throw new CalendarRequestException("The series has no start."), option.TimeZone);
-            var oldEnd = TimeZoneInfo.ConvertTimeFromUtc(CalendarTime.ParseGraphUtc(master.End) ?? oldStart, option.TimeZone);
+                CalendarTime.ParseGraphUtc(master.Start) ?? throw new CalendarRequestException("The series has no start."), zone);
+            var oldEnd = TimeZoneInfo.ConvertTimeFromUtc(CalendarTime.ParseGraphUtc(master.End) ?? oldStart, zone);
 
             var startTime = request.StartTime is null ? TimeOnly.FromDateTime(oldStart) : ParseTimeOfDay(request.StartTime, "startTime");
             var newStart = oldStart.Date + startTime.ToTimeSpan();
@@ -276,8 +276,8 @@ partial class CalendarService
 
             update = update with
             {
-                Start = ToGraphTime(TimeZoneInfo.ConvertTimeToUtc(newStart, option.TimeZone)),
-                End = ToGraphTime(TimeZoneInfo.ConvertTimeToUtc(newEnd, option.TimeZone))
+                Start = ToGraphTime(TimeZoneInfo.ConvertTimeToUtc(newStart, zone)),
+                End = ToGraphTime(TimeZoneInfo.ConvertTimeToUtc(newEnd, zone))
             };
         }
 
@@ -428,10 +428,10 @@ partial class CalendarService
     // The time is saved in the calendar time zone, the same way as when a meeting is created
     private GraphDateTime ToGraphTime(DateTime utc)
     {
-        var windowsTimeZone = CalendarTime.GetWindowsId(option.TimeZone);
+        var windowsTimeZone = CalendarTime.GetWindowsId(zone);
         return windowsTimeZone is null
             ? new(GraphCalendarApi.FormatUtc(utc), "UTC")
-            : new(GraphCalendarApi.FormatUtc(TimeZoneInfo.ConvertTimeFromUtc(utc, option.TimeZone)), windowsTimeZone);
+            : new(GraphCalendarApi.FormatUtc(TimeZoneInfo.ConvertTimeFromUtc(utc, zone)), windowsTimeZone);
     }
 
     // An answer of Graph can have the time in any zone the request has set
@@ -442,11 +442,11 @@ partial class CalendarService
             return null;
         }
 
-        var zone = value.TimeZone is "UTC" or "" or null
+        var sourceZone = value.TimeZone is "UTC" or "" or null
             ? TimeZoneInfo.Utc
             : TimeZoneInfo.TryFindSystemTimeZoneById(value.TimeZone, out var found) ? found : TimeZoneInfo.Utc;
 
-        return CalendarTime.Format(TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(time, DateTimeKind.Unspecified), zone), option.TimeZone);
+        return CalendarTime.Format(TimeZoneInfo.ConvertTimeToUtc(DateTime.SpecifyKind(time, DateTimeKind.Unspecified), sourceZone), zone);
     }
 
     private sealed record class MeetingTarget(GraphEvent Event, bool IsSeries);
