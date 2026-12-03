@@ -1,0 +1,60 @@
+name: Publish Release
+
+on:
+  release:
+    types: [created]
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Restore
+        run: dotnet restore Internal.Calendar.Mcp.slnx
+      - name: Build
+        run: dotnet build Internal.Calendar.Mcp.slnx --no-restore --configuration Release
+      - name: Test
+        run: dotnet test Internal.Calendar.Mcp.slnx --no-build --no-restore --configuration Release
+      - name: Publish Web App
+        run: dotnet publish src/Calendar.Mcp/Calendar.Mcp.csproj --configuration Release --runtime linux-x64 --self-contained false --output ./publish
+      # /health returns this version, so the deployment can check that the release is running
+      - name: Set version
+        env:
+          VERSION: ${{ github.event.release.tag_name }}
+        run: |
+          jq --arg version "$VERSION" '.Info.Version = $version' ./publish/appsettings.json > ./publish/appsettings.tmp.json
+          mv ./publish/appsettings.tmp.json ./publish/appsettings.json
+      - name: Archive publish folder
+        env:
+          VERSION: ${{ github.event.release.tag_name }}
+          ARTIFACT_NAME: ${{ vars.AZURE_ARTIFACT_NAME }}
+        run: |
+          (cd ./publish && zip -r "../${ARTIFACT_NAME}-${VERSION}.zip" ./)
+          unzip -l "./${ARTIFACT_NAME}-${VERSION}.zip" | grep -q 'GarageGroup.Internal.Calendar.Mcp.dll'
+      - name: Upload artifact to Azure Blob Storage
+        uses: azure/cli@v3
+        env:
+          VERSION: ${{ github.event.release.tag_name }}
+          ARTIFACT_NAME: ${{ vars.AZURE_ARTIFACT_NAME }}
+          ARTIFACT_CONTAINER: ${{ vars.AZURE_ARTIFACT_CONTAINER_NAME }}
+          ARTIFACT_ACCOUNT: ${{ vars.AZURE_ARTIFACT_ACCOUNT_NAME }}
+          ARTIFACT_ACCOUNT_KEY: ${{ secrets.AZURE_ACCOUNT_KEY_ARTIFACT }}
+        with:
+          inlineScript: az storage blob upload --container-name "$ARTIFACT_CONTAINER" --file "./${ARTIFACT_NAME}-${VERSION}.zip" --name "${ARTIFACT_NAME}-${VERSION}.zip" --account-name "$ARTIFACT_ACCOUNT" --account-key "$ARTIFACT_ACCOUNT_KEY" --overwrite true --only-show-errors
+
+  deploy-to-test:
+    needs: publish
+    uses: ./.github/workflows/deploy-release.yml
+    with:
+      environment: Test
+      version: ${{ github.event.release.tag_name }}
+    secrets: inherit
