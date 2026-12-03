@@ -1,0 +1,81 @@
+name: Deploy Release Artifact (reusable)
+
+# One deployment for both the release workflow (Test) and the manual one (Test or Prod)
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+      version:
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    # Deployments to one Web App must not overlap
+    concurrency:
+      group: calendar-mcp-deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    steps:
+      - name: Checkout release
+        uses: actions/checkout@v6
+        with:
+          # The scripts of the release are used, not the scripts of the selected branch
+          ref: refs/tags/${{ inputs.version }}
+      - name: Download release artifact from Azure Blob Storage
+        env:
+          VERSION: ${{ inputs.version }}
+          ARTIFACT_NAME: ${{ vars.AZURE_ARTIFACT_NAME }}
+          ARTIFACT_CONTAINER: ${{ vars.AZURE_ARTIFACT_CONTAINER_NAME }}
+          ARTIFACT_ACCOUNT: ${{ vars.AZURE_ARTIFACT_ACCOUNT_NAME }}
+          ARTIFACT_ACCOUNT_KEY: ${{ secrets.AZURE_ACCOUNT_KEY_ARTIFACT }}
+        run: |
+          az storage blob download --name "${ARTIFACT_NAME}-${VERSION}.zip" --file "./${ARTIFACT_NAME}-${VERSION}.zip" --account-name "$ARTIFACT_ACCOUNT" --container-name "$ARTIFACT_CONTAINER" --account-key "$ARTIFACT_ACCOUNT_KEY" --only-show-errors
+          unzip -l "./${ARTIFACT_NAME}-${VERSION}.zip" | grep -q 'GarageGroup.Internal.Calendar.Mcp.dll'
+      - name: Log in to Azure with OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.DEPLOY_CLIENT_ID }}
+          tenant-id: ${{ vars.DEPLOY_TENANT_ID }}
+          subscription-id: ${{ vars.DEPLOY_SUBSCRIPTION_ID }}
+      # A release may need a new setting, so the settings are updated before its code starts
+      - name: Update Web App settings
+        uses: azure/cli@v3
+        env:
+          AZURE_SUBSCRIPTION_ID: ${{ vars.DEPLOY_SUBSCRIPTION_ID }}
+          AZURE_RESOURCE_GROUP_NAME: ${{ vars.AZURE_RESOURCE_GROUP_NAME }}
+          WEB_APP_NAME: ${{ vars.WEB_APP_NAME }}
+          MANAGED_IDENTITY_NAME: ${{ vars.MANAGED_IDENTITY_NAME }}
+          DEPLOY_TENANT_ID: ${{ vars.DEPLOY_TENANT_ID }}
+          AGENT_SIGN_IN_CLIENT_ID: ${{ vars.AGENT_SIGN_IN_CLIENT_ID }}
+          CALENDAR_TIME_ZONE_ID: ${{ vars.CALENDAR_TIME_ZONE_ID }}
+        with:
+          inlineScript: bash .infra/scripts/set-web-app-settings.sh
+      - name: Deploy release artifact
+        uses: azure/cli@v3
+        env:
+          VERSION: ${{ inputs.version }}
+          ARTIFACT_NAME: ${{ vars.AZURE_ARTIFACT_NAME }}
+          AZURE_RESOURCE_GROUP_NAME: ${{ vars.AZURE_RESOURCE_GROUP_NAME }}
+          WEB_APP_NAME: ${{ vars.WEB_APP_NAME }}
+        with:
+          inlineScript: |
+            az webapp deploy --resource-group "$AZURE_RESOURCE_GROUP_NAME" --name "$WEB_APP_NAME" \
+              --src-path "./${ARTIFACT_NAME}-${VERSION}.zip" --type zip --clean true --restart true --only-show-errors
+      - name: Check health and version
+        env:
+          WEB_APP_HOST_NAME: ${{ vars.WEB_APP_NAME }}.azurewebsites.net
+          VERSION: ${{ inputs.version }}
+        run: bash .infra/scripts/check-health.sh
+      - name: Azure logout
+        if: ${{ always() }}
+        uses: azure/cli@v3
+        with:
+          inlineScript: az logout

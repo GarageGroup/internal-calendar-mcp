@@ -1,0 +1,32 @@
+name: Build Calendar MCP
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - name: Validate Bicep
+        run: az bicep build --file .infra/main.bicep --outfile /tmp/calendar-mcp.json
+      - name: Validate shell scripts
+        run: bash -n .infra/scripts/*.sh
+      - name: Restore
+        run: dotnet restore Internal.Calendar.Mcp.slnx
+      - name: Build
+        run: dotnet build Internal.Calendar.Mcp.slnx --no-restore --configuration Release
+      - name: Test
+        run: dotnet test Internal.Calendar.Mcp.slnx --no-build --no-restore --configuration Release
+      - name: Publish
+        run: dotnet publish src/Calendar.Mcp/Calendar.Mcp.csproj --configuration Release --runtime linux-x64 --self-contained false --output ./publish

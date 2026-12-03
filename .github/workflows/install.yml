@@ -1,0 +1,91 @@
+name: Install Calendar MCP Infrastructure
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target GitHub Environment
+        required: true
+        type: choice
+        default: Test
+        options: [Test, Prod]
+      infrastructure:
+        description: Create or update the Web App and its identity
+        type: boolean
+        default: true
+      federated_credential:
+        description: Register the identity as a federated credential of the sign-in application (needs ownership of the application)
+        type: boolean
+        default: true
+      apim:
+        description: Publish the server in the shared API Management
+        type: boolean
+        default: true
+      settings:
+        description: Update the Web App settings
+        type: boolean
+        default: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: calendar-mcp-deploy-${{ inputs.environment }}
+      cancel-in-progress: false
+    env:
+      AZURE_SUBSCRIPTION_ID: ${{ vars.DEPLOY_SUBSCRIPTION_ID }}
+      AZURE_RESOURCE_GROUP_NAME: ${{ vars.AZURE_RESOURCE_GROUP_NAME }}
+      ENVIRONMENT_NAME: ${{ vars.AZURE_NAME_POSTFIX }}
+      APP_SERVICE_PLAN_NAME: ${{ vars.APP_SERVICE_PLAN_NAME }}
+      WEB_APP_NAME: ${{ vars.WEB_APP_NAME }}
+      MANAGED_IDENTITY_NAME: ${{ vars.MANAGED_IDENTITY_NAME }}
+      DEPLOY_TENANT_ID: ${{ vars.DEPLOY_TENANT_ID }}
+      AGENT_SIGN_IN_CLIENT_ID: ${{ vars.AGENT_SIGN_IN_CLIENT_ID }}
+      CALENDAR_TIME_ZONE_ID: ${{ vars.CALENDAR_TIME_ZONE_ID }}
+      APIM_SUBSCRIPTION_ID: ${{ vars.APIM_SUBSCRIPTION_ID }}
+      APIM_RESOURCE_GROUP_NAME: ${{ vars.APIM_RESOURCE_GROUP_NAME }}
+      APIM_SERVICE_NAME: ${{ vars.APIM_SERVICE_NAME }}
+      APIM_API_PATH: ${{ vars.APIM_API_PATH }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Log in to Azure with OIDC
+        uses: azure/login@v3
+        with:
+          client-id: ${{ vars.DEPLOY_CLIENT_ID }}
+          tenant-id: ${{ vars.DEPLOY_TENANT_ID }}
+          subscription-id: ${{ vars.DEPLOY_SUBSCRIPTION_ID }}
+      - name: Install or resolve the Web App
+        id: install
+        uses: azure/cli@v3
+        env:
+          DEPLOY_INFRASTRUCTURE: ${{ inputs.infrastructure }}
+        with:
+          inlineScript: bash .infra/scripts/install-azure-resources.sh
+      - name: Register the federated credential
+        if: ${{ inputs.federated_credential }}
+        uses: azure/cli@v3
+        with:
+          inlineScript: bash .infra/scripts/configure-federated-credential.sh
+      - name: Update Web App settings
+        if: ${{ inputs.settings }}
+        uses: azure/cli@v3
+        with:
+          inlineScript: bash .infra/scripts/set-web-app-settings.sh
+      - name: Publish the server in API Management
+        if: ${{ inputs.apim }}
+        uses: azure/cli@v3
+        env:
+          WEB_APP_HOST_NAME: ${{ steps.install.outputs.web_app_host_name }}
+        with:
+          inlineScript: bash .infra/scripts/configure-apim.sh
+      - name: Azure logout
+        if: ${{ always() }}
+        uses: azure/cli@v3
+        with:
+          inlineScript: az logout
