@@ -17,11 +17,16 @@ MCP-сервер календаря Outlook для агента Telegram-бот�
 | Инструмент | Что делает | Graph | Подтверждение в боте |
 | --- | --- | --- | --- |
 | `list_meetings` | Встречи за период (до 62 дней, до 300 встреч). Больше 50 встреч — короткий формат без участников, места и текста. Участники — только имена, без самого пользователя | `GET /me/calendarView` | нет |
+| `get_meeting` | Карточка одной встречи: время с часовым поясом, организатор, участники с ответами (без организатора), ответ пользователя, текст без служебного блока Teams, ссылка на звонок (Teams или Телемост, Zoom, Skype, Meet из текста), ссылка Outlook, проект, комментарий для списания; для встречи из серии — правило повтора и даты начала и окончания серии | `GET /me/events/{id}` | нет |
+| `get_my_profile` | Должность и отдел пользователя, его руководитель и подчинённые с отделами: по ним бот выбирает проект встречи по правилам компании | `GET /me`, `/me/manager`, `/me/directReports` | нет |
 | `find_people` | Поиск сотрудников по имени, фамилии или началу адреса. Кириллица ищется и в латинских вариантах написания, а при неудаче — по основе фамилии | `GET /users?$search` | нет |
 | `create_meeting` | Создаёт встречу или серию (daily, weekdays, weekly, monthly; до даты или N раз), по умолчанию со ссылкой Teams, рассылает приглашения | `POST /me/events` | да |
 | `update_meeting` | Меняет встречу или всю серию: время, тему, текст, место, Teams, участников, проект, дни и окончание серии | `PATCH /me/events/{id}` | да |
 | `cancel_meeting` | Отменяет свою встречу или серию: участникам уходит отмена; встреча без других людей удаляется | `POST /me/events/{id}/cancel`, `DELETE` | да |
 | `respond_meeting` | Отвечает на чужое приглашение: accept, decline, tentative | `POST /me/events/{id}/accept` и др. | да |
+
+Встреча указывается `meetingId` из `list_meetings`, а вместе с ним `meetingStart` и `meetingSubject`: если модель
+исказила длинный ID, сервер находит встречу по времени начала и теме.
 
 Изменять и отменять можно только встречи, где пользователь организатор. Для встречи из серии `scope`
 выбирает `occurrence` (одна встреча) или `series` (вся серия). Участник `me` — сам пользователь: адрес берётся из его токена.
@@ -34,7 +39,8 @@ MCP-сервер календаря Outlook для агента Telegram-бот�
 Встреча может быть привязана к проекту, сделке, лиду или инциденту сервиса учёта времени (`projectId`, `projectType`,
 `projectName` из результатов его поиска). Проект хранится в скрытых extended properties
 `String {56d53a0c-d30a-4b1c-b411-5c0171b6b967} Name GarageProjectId/GarageProjectType/GarageProjectName`
-и строкой в тексте встречи («Проект: …»). `list_meetings` возвращает его в поле `project`. Идентификатор набора
+и строкой в тексте встречи («Проект: …»). `list_meetings` возвращает его в поле `project`. Комментарий для списания
+(`timesheetComment`) хранится там же, в свойстве `GarageTimesheetComment`, и в тексте встречи не показывается. Идентификатор набора
 свойств менять нельзя: по нему читаются уже созданные встречи.
 
 ## Авторизация
@@ -103,6 +109,8 @@ dotnet run --urls http://localhost:5080
 "Agent__Tools__1__Audience": "api://<client id приложения входа>",
 "Agent__Tools__1__NoConfirmationOperations__0": "list_meetings",
 "Agent__Tools__1__NoConfirmationOperations__1": "find_people",
+"Agent__Tools__1__NoConfirmationOperations__2": "get_meeting",
+"Agent__Tools__1__NoConfirmationOperations__3": "get_my_profile",
 "Agent__Tools__1__IsOptional": "true"
 ```
 
@@ -114,21 +122,18 @@ dotnet run --urls http://localhost:5080
 После проверки webhook возвращается скриптом бота `.infra/scripts/configure-telegram-webhook.sh`
 (или шагом `webhook` в `install.yml`).
 
-## Test в Azure
+## Выкатка
 
-Развёрнуто вручную 02.12.2026 (Bicep и GitHub workflow — следующий шаг):
+CI/CD и инфраструктура описаны в [.infra/README.md](.infra/README.md): Release выкатывается на Test сам,
+на Prod — вручную через `deploy.yml`, ресурсы среды создаёт `install.yml`.
+
+Test развёрнут 02.12.2026 вручную, теми же ресурсами, что описывает `install.yml`:
 
 | Ресурс | Где |
 | --- | --- |
 | Web App `app-internal-calendar-mcp-test` (Linux, .NET 10, Always On) | подписка VS – MPN (PM04), `rg-garage-timesheet-test`, план `asp-garage-timesheet-test` |
 | Managed Identity `id-internal-calendar-mcp-test` | там же; federated credential `calendar-mcp-managed-identity` в App Registration `bot-internal-gtimesheet-signin-test` |
-| MCP server `calendar-mcp` (Garage Calendar MCP) | APIM `apim-integration-platform-test-01`: `https://apim-integration-platform-test-01.azure-api.net/calendar-mcp/mcp`, политика `validate-azure-ad-token` с `{{GarageTenantId}}` и `{{TimesheetBotSignInClientId}}`, без ключа подписки |
-
-Настройки Web App: `Calendar__TenantId`, `Calendar__ClientId` (приложение входа), `Calendar__ManagedIdentityClientId`,
-`Calendar__TimeZoneId`. Секретов нет.
-
-Сборка пакета: `dotnet publish src/Calendar.Mcp/Calendar.Mcp.csproj -c Release -p:UseAppHost=false`, zip с прямыми
-слэшами в путях (архив PowerShell с обратными слэшами в путях Linux App Service не принимает), `az webapp deploy --type zip`.
+| MCP server `calendar-mcp` (Garage Calendar MCP) | APIM `apim-integration-platform-test-01`: `https://apim-integration-platform-test-01.azure-api.net/calendar-mcp/mcp`, политика `validate-azure-ad-token`, без ключа подписки |
 
 Бот подключает сервер переменной `CALENDAR_MCP_URL` своего GitHub Environment (см. `.infra/README.md` бота).
 

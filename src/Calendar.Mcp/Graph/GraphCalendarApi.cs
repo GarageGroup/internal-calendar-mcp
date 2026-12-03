@@ -26,6 +26,8 @@ internal interface IGraphCalendarApi
     ValueTask<IReadOnlyList<GraphUser>> SearchUsersAsync(string graphToken, string text, int top, CancellationToken cancellationToken);
 
     ValueTask<string?> GetMailboxTimeZoneAsync(string graphToken, CancellationToken cancellationToken);
+
+    ValueTask<GraphProfile> GetMyProfileAsync(string graphToken, CancellationToken cancellationToken);
 }
 
 // Calls Microsoft Graph on behalf of the signed-in user. All times are requested and sent in UTC
@@ -114,7 +116,7 @@ internal sealed class GraphCalendarApi(HttpClient httpClient, Uri baseAddress) :
     {
         var query = string.Join(
             '&',
-            "$select=" + EventFields + ",isOrganizer,seriesMasterId,recurrence,body",
+            "$select=" + EventFields + ",isOrganizer,seriesMasterId,recurrence,body,responseStatus",
             "$expand=" + Uri.EscapeDataString(ProjectPropertiesExpand));
 
         using var request = CreateRequest(HttpMethod.Get, $"me/events/{Uri.EscapeDataString(eventId)}?{query}", graphToken);
@@ -202,9 +204,42 @@ internal sealed class GraphCalendarApi(HttpClient httpClient, Uri baseAddress) :
 
     private sealed record class GraphStringValue(string? Value);
 
+    private const string ProfileFields = "displayName,mail,userPrincipalName,jobTitle,department";
+
+    // The user, the manager and the direct reports: the roles in the company rules of booking time depend on them
+    public async ValueTask<GraphProfile> GetMyProfileAsync(string graphToken, CancellationToken cancellationToken)
+    {
+        var me = await GetJsonAsync<GraphUser>("me?$select=" + ProfileFields, graphToken, cancellationToken).ConfigureAwait(false);
+
+        // A user without a manager gets 404
+        GraphUser? manager;
+        try
+        {
+            manager = await GetJsonAsync<GraphUser>("me/manager?$select=" + ProfileFields, graphToken, cancellationToken).ConfigureAwait(false);
+        }
+        catch (GraphApiException exception) when (exception.StatusCode is HttpStatusCode.NotFound)
+        {
+            manager = null;
+        }
+
+        var reports = await GetJsonAsync<GraphUserPage>(
+            "me/directReports?$select=" + ProfileFields + "&$top=100", graphToken, cancellationToken).ConfigureAwait(false);
+
+        return new(me ?? new(null, null, null, null), manager, reports?.Value ?? []);
+    }
+
+    private async ValueTask<T?> GetJsonAsync<T>(string relativeUri, string graphToken, CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(HttpMethod.Get, relativeUri, graphToken);
+        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+        return await response.Content.ReadFromJsonAsync<T>(SerializerOptions, cancellationToken).ConfigureAwait(false);
+    }
+
     // Extended properties are returned only when they are requested by their identifiers
     private static readonly string ProjectPropertiesExpand =
-        $"singleValueExtendedProperties($filter=id eq '{MeetingProject.IdPropertyId}' or id eq '{MeetingProject.TypePropertyId}' or id eq '{MeetingProject.NamePropertyId}')";
+        $"singleValueExtendedProperties($filter=id eq '{MeetingProject.IdPropertyId}' or id eq '{MeetingProject.TypePropertyId}' or id eq '{MeetingProject.NamePropertyId}' or id eq '{MeetingProject.TimesheetCommentPropertyId}')";
 
     internal static string FormatUtc(DateTime value)
         =>
@@ -309,6 +344,9 @@ internal sealed record class GraphEvent
     public GraphRecurrence? Recurrence { get; init; }
 
     public GraphItemBody? Body { get; init; }
+
+    // The answer of the user to the invitation: none, organizer, accepted, declined, tentativelyAccepted, notResponded
+    public GraphResponseStatus? ResponseStatus { get; init; }
 }
 
 // Only the set properties are sent: Microsoft Graph changes only what a PATCH request contains
@@ -342,7 +380,12 @@ internal sealed record class GraphEventActionBody
     public bool? SendResponse { get; init; }
 }
 
-internal sealed record class GraphUser(string? DisplayName, string? Mail, string? JobTitle, string? Department);
+internal sealed record class GraphUser(string? DisplayName, string? Mail, string? JobTitle, string? Department)
+{
+    public string? UserPrincipalName { get; init; }
+}
+
+internal sealed record class GraphProfile(GraphUser Me, GraphUser? Manager, IReadOnlyList<GraphUser> DirectReports);
 
 internal sealed record class GraphExtendedProperty(string Id, string? Value);
 

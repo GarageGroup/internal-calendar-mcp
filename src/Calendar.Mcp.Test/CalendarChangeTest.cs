@@ -213,6 +213,41 @@ public static class CalendarChangeTest
         Assert.Equal(new MeetingProject(ProjectId, "Lead", "New lead"), actual.Project);
     }
 
+    [Theory]
+    [InlineData("  #Sync  ", "#Sync", "#Sync")]
+    [InlineData("", "", null)]
+    public static async Task UpdateMeetingAsync_TimesheetComment_ExpectHiddenPropertySetOrCleared(
+        string comment, string expectedProperty, string? expectedComment)
+    {
+        var context = new ChangeContext();
+        context.Graph.Events["one"] = Meeting("one", "singleInstance", "2026-12-01T07:00:00", "2026-12-01T08:00:00") with
+        {
+            SingleValueExtendedProperties = [new(MeetingProject.TimesheetCommentPropertyId, "#Old")]
+        };
+
+        var actual = await context.Service.UpdateMeetingAsync(new("one", null) { TimesheetComment = comment }, TestContext.Current.CancellationToken);
+
+        var update = Assert.Single(context.Graph.Updates).Update;
+        Assert.Equal([new(MeetingProject.TimesheetCommentPropertyId, expectedProperty)], update.SingleValueExtendedProperties!);
+        Assert.Null(update.Body);
+        Assert.Equal(expectedComment, actual.TimesheetComment);
+    }
+
+    [Fact]
+    public static async Task UpdateMeetingAsync_OtherChange_ExpectTimesheetCommentKept()
+    {
+        var context = new ChangeContext();
+        context.Graph.Events["one"] = Meeting("one", "singleInstance", "2026-12-01T07:00:00", "2026-12-01T08:00:00") with
+        {
+            SingleValueExtendedProperties = [new(MeetingProject.TimesheetCommentPropertyId, "#Sync")]
+        };
+
+        var actual = await context.Service.UpdateMeetingAsync(new("one", null) { Subject = "New" }, TestContext.Current.CancellationToken);
+
+        Assert.Null(Assert.Single(context.Graph.Updates).Update.SingleValueExtendedProperties);
+        Assert.Equal("#Sync", actual.TimesheetComment);
+    }
+
     [Fact]
     public static async Task UpdateMeetingAsync_NotOrganizer_ExpectCalendarRequestException()
     {

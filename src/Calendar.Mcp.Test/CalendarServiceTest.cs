@@ -221,6 +221,53 @@ public static class CalendarServiceTest
     }
 
     [Fact]
+    public static async Task CreateMeetingAsync_WithProjectAndTimesheetComment_ExpectHiddenCommentNotInText()
+    {
+        var context = new ServiceContext();
+        const string ProjectId = "839bb7ea-6e1f-4ba0-a5fb-a63769a20e65";
+
+        var actual = await context.Service.CreateMeetingAsync(
+            new("Planning", "2026-12-01T10:00", "2026-12-01T11:00", null, null, null, true)
+            {
+                ProjectId = ProjectId,
+                ProjectType = "Project",
+                ProjectName = "Alpha",
+                TimesheetComment = " #Sync "
+            },
+            TestContext.Current.CancellationToken);
+
+        var created = Assert.Single(context.Graph.Created);
+        Assert.Equal(new("text", "Проект: Alpha"), created.Body);
+        Assert.Contains(new GraphExtendedProperty(MeetingProject.TimesheetCommentPropertyId, "#Sync"), created.SingleValueExtendedProperties!);
+        Assert.Equal(4, created.SingleValueExtendedProperties!.Count);
+        Assert.Equal("#Sync", actual.TimesheetComment);
+    }
+
+    [Fact]
+    public static async Task ListMeetingsAsync_MeetingWithTimesheetComment_ExpectComment()
+    {
+        var context = new ServiceContext();
+        context.Graph.Page = new()
+        {
+            Value =
+            [
+                new()
+                {
+                    Id = "event-id",
+                    Start = new("2026-12-01T07:00:00.0000000", "UTC"),
+                    End = new("2026-12-01T08:00:00.0000000", "UTC"),
+                    SingleValueExtendedProperties = [new(MeetingProject.TimesheetCommentPropertyId, "#Sync")]
+                }
+            ]
+        };
+
+        var actual = await context.Service.ListMeetingsAsync("2026-12-01T00:00", "2026-12-02T00:00", TestContext.Current.CancellationToken);
+
+        Assert.Equal("#Sync", Assert.Single(actual.Meetings).TimesheetComment);
+        Assert.Null(actual.Meetings[0].Project);
+    }
+
+    [Fact]
     public static async Task CreateMeetingAsync_WithProjectWithoutDescription_ExpectTextLineOnly()
     {
         var context = new ServiceContext();

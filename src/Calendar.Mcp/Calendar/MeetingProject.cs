@@ -20,6 +20,17 @@ internal sealed record class MeetingProject(string Id, string Type, string Name)
 
     internal const int MaxNameLength = 200;
 
+    // The comment the time of the meeting is booked with. It is kept hidden: the invitation text stays as the user wrote it
+    internal static readonly string TimesheetCommentPropertyId = $"String {PropertySet} Name GarageTimesheetComment";
+
+    internal const int MaxTimesheetCommentLength = 500;
+
+    internal static string? ReadTimesheetComment(IEnumerable<GraphExtendedProperty>? properties)
+        =>
+        properties?.FirstOrDefault(property => string.Equals(property.Id, TimesheetCommentPropertyId, StringComparison.OrdinalIgnoreCase))?.Value is { Length: > 0 } value
+            ? value
+            : null;
+
     // The types of the Timesheet service and their names in the meeting text
     private static readonly Dictionary<string, string> TypeLabels = new(StringComparer.OrdinalIgnoreCase)
     {

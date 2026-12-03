@@ -91,6 +91,7 @@ internal sealed partial class CalendarService(
         var attendees = ParseAttendees(request.Attendees);
         var location = request.Location?.Trim();
         var project = ParseProject(request.ProjectId, request.ProjectType, request.ProjectName);
+        var timesheetComment = ParseTimesheetComment(request.TimesheetComment);
 
         // The project is also written as a line of the text, so people see it in Outlook
         var text = project is null
@@ -119,7 +120,7 @@ internal sealed partial class CalendarService(
             Attendees = attendees.Count is 0 ? null : attendees,
             IsOnlineMeeting = request.IsOnlineMeeting,
             OnlineMeetingProvider = request.IsOnlineMeeting ? "teamsForBusiness" : null,
-            SingleValueExtendedProperties = project?.ToExtendedProperties()
+            SingleValueExtendedProperties = JoinProperties(project?.ToExtendedProperties(), timesheetComment)
         };
 
         var created = await CallGraphAsync(() => graphApi.CreateEventAsync(graphToken, graphRequest, cancellationToken)).ConfigureAwait(false);
@@ -131,8 +132,33 @@ internal sealed partial class CalendarService(
             Start = CalendarTime.Format(startUtc, zone),
             End = CalendarTime.Format(endUtc, zone),
             Project = project,
+            TimesheetComment = timesheetComment,
             IsRecurring = recurrence is not null
         };
+    }
+
+    // An empty comment is no comment
+    private static string? ParseTimesheetComment(string? value)
+    {
+        var comment = value?.Trim();
+        if (string.IsNullOrEmpty(comment))
+        {
+            return null;
+        }
+
+        return comment.Length > MeetingProject.MaxTimesheetCommentLength
+            ? throw new CalendarRequestException($"'timesheetComment' must not be longer than {MeetingProject.MaxTimesheetCommentLength} characters.")
+            : comment;
+    }
+
+    private static List<GraphExtendedProperty>? JoinProperties(List<GraphExtendedProperty>? properties, string? timesheetComment)
+    {
+        if (timesheetComment is null)
+        {
+            return properties;
+        }
+
+        return [.. properties ?? [], new(MeetingProject.TimesheetCommentPropertyId, timesheetComment)];
     }
 
     // A project is optional, but its identifier, type and name come together from the Timesheet search results
@@ -280,7 +306,7 @@ internal sealed partial class CalendarService(
 
         return new(
             Id: value.Id.OrEmpty(),
-            Subject: value.Subject.OrEmpty(),
+            Subject: value.IsCancelled ? NormalizeSubject(value.Subject) : value.Subject.OrEmpty(),
             Start: start is null ? string.Empty : CalendarTime.Format(start.Value, zone),
             End: end is null ? string.Empty : CalendarTime.Format(end.Value, zone),
             IsAllDay: value.IsAllDay,
@@ -294,10 +320,11 @@ internal sealed partial class CalendarService(
                 .ToArray() ?? [],
             IsOnlineMeeting: value.IsOnlineMeeting,
             JoinUrl: NullIfEmpty(value.OnlineMeeting?.JoinUrl),
-            Description: NullIfEmpty(value.BodyPreview?.Trim()),
+            Description: MeetingText.WithoutTeamsBlock(value.BodyPreview),
             WebLink: NullIfEmpty(value.WebLink))
         {
             Project = MeetingProject.FromExtendedProperties(value.SingleValueExtendedProperties),
+            TimesheetComment = MeetingProject.ReadTimesheetComment(value.SingleValueExtendedProperties),
             IsRecurring = value.Type is "occurrence" or "exception" or "seriesMaster",
             IsOrganizer = isOrganizer
         };
@@ -355,6 +382,8 @@ internal sealed record class MeetingCreateRequest(
 
     public string? ProjectName { get; init; }
 
+    public string? TimesheetComment { get; init; }
+
     public string? Repeat { get; init; }
 
     public IReadOnlyCollection<string>? RepeatDays { get; init; }
@@ -389,6 +418,9 @@ internal sealed record class Meeting(
 {
     // The project, opportunity, lead or incident saved in the meeting by the bot. Null for other meetings
     public MeetingProject? Project { get; init; }
+
+    // The comment the time of the meeting is booked with, if the user has set one
+    public string? TimesheetComment { get; init; }
 
     // True for a meeting of a series
     public bool IsRecurring { get; init; }

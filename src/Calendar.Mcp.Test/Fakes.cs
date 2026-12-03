@@ -84,11 +84,29 @@ internal sealed class FakeGraphCalendarApi : IGraphCalendarApi
     // The users found by a search text; Users for every text when it is not set
     public Func<string, List<GraphUser>>? UsersBySearch { get; set; }
 
+    // Reads an event instead of Events when it is set
+    public Func<string, GraphEvent>? GetEventOverride { get; set; }
+
     public ValueTask<GraphEvent> GetEventAsync(string graphToken, string eventId, CancellationToken cancellationToken)
         =>
+        GetEventOverride is not null
+            ? GetEventSafe(eventId)
+            :
         Events.TryGetValue(eventId, out var value)
             ? ValueTask.FromResult(value)
             : ValueTask.FromException<GraphEvent>(new GraphApiException(System.Net.HttpStatusCode.NotFound, "not found"));
+
+    private ValueTask<GraphEvent> GetEventSafe(string eventId)
+    {
+        try
+        {
+            return ValueTask.FromResult(GetEventOverride!.Invoke(eventId));
+        }
+        catch (GraphApiException exception)
+        {
+            return ValueTask.FromException<GraphEvent>(exception);
+        }
+    }
 
     public ValueTask<GraphEvent> UpdateEventAsync(string graphToken, string eventId, GraphEventUpdate update, CancellationToken cancellationToken)
     {
@@ -108,6 +126,12 @@ internal sealed class FakeGraphCalendarApi : IGraphCalendarApi
         Actions.Add((eventId, action, body));
         return ValueTask.CompletedTask;
     }
+
+    public GraphProfile Profile { get; set; } = new(new("User", "user@example.com", null, null), null, []);
+
+    public ValueTask<GraphProfile> GetMyProfileAsync(string graphToken, CancellationToken cancellationToken)
+        =>
+        ValueTask.FromResult(Profile);
 
     public string? MailboxTimeZone { get; set; }
 

@@ -87,7 +87,8 @@ partial class CalendarService
     internal async ValueTask<Meeting> UpdateMeetingAsync(MeetingUpdateRequest request, CancellationToken cancellationToken)
     {
         var graphToken = await GetGraphTokenAsync(cancellationToken).ConfigureAwait(false);
-        var target = await GetTargetAsync(graphToken, request.MeetingId, request.Scope, cancellationToken).ConfigureAwait(false);
+        var target = await GetTargetAsync(
+            graphToken, new(request.MeetingId, request.MeetingStart, request.MeetingSubject), request.Scope, cancellationToken).ConfigureAwait(false);
 
         if (target.Event.IsOrganizer is false)
         {
@@ -110,6 +111,21 @@ partial class CalendarService
         update = ChangeAttendees(update, target.Event, request);
         update = ChangeTextAndProject(update, target.Event, request, out var project);
 
+        // null keeps the comment, an empty text removes it
+        var timesheetComment = MeetingProject.ReadTimesheetComment(target.Event.SingleValueExtendedProperties);
+        if (request.TimesheetComment is not null)
+        {
+            timesheetComment = ParseTimesheetComment(request.TimesheetComment);
+            update = update with
+            {
+                SingleValueExtendedProperties =
+                [
+                    .. update.SingleValueExtendedProperties ?? [],
+                    new(MeetingProject.TimesheetCommentPropertyId, timesheetComment ?? string.Empty)
+                ]
+            };
+        }
+
         if (update == new GraphEventUpdate())
         {
             throw new CalendarRequestException("Nothing to change: pass at least one new value.");
@@ -125,6 +141,7 @@ partial class CalendarService
             Start = FormatGraphTime(updated.Start) ?? FormatGraphTime(target.Event.Start).OrEmpty(),
             End = FormatGraphTime(updated.End) ?? FormatGraphTime(target.Event.End).OrEmpty(),
             Project = project,
+            TimesheetComment = timesheetComment,
             IsRecurring = target.IsSeries || meeting.IsRecurring
         };
     }
@@ -132,7 +149,8 @@ partial class CalendarService
     internal async ValueTask<MeetingActionResult> CancelMeetingAsync(MeetingActionRequest request, CancellationToken cancellationToken)
     {
         var graphToken = await GetGraphTokenAsync(cancellationToken).ConfigureAwait(false);
-        var target = await GetTargetAsync(graphToken, request.MeetingId, request.Scope, cancellationToken).ConfigureAwait(false);
+        var target = await GetTargetAsync(
+            graphToken, new(request.MeetingId, request.MeetingStart, request.MeetingSubject), request.Scope, cancellationToken).ConfigureAwait(false);
 
         if (target.Event.IsOrganizer is false)
         {
@@ -169,7 +187,8 @@ partial class CalendarService
         };
 
         var graphToken = await GetGraphTokenAsync(cancellationToken).ConfigureAwait(false);
-        var target = await GetTargetAsync(graphToken, request.MeetingId, request.Scope, cancellationToken).ConfigureAwait(false);
+        var target = await GetTargetAsync(
+            graphToken, new(request.MeetingId, request.MeetingStart, request.MeetingSubject), request.Scope, cancellationToken).ConfigureAwait(false);
 
         if (target.Event.IsOrganizer is true)
         {
@@ -190,14 +209,8 @@ partial class CalendarService
     }
 
     // The meeting itself or, for the scope 'series', the series it belongs to
-    private async ValueTask<MeetingTarget> GetTargetAsync(string graphToken, string? meetingId, string? scope, CancellationToken cancellationToken)
+    private async ValueTask<MeetingTarget> GetTargetAsync(string graphToken, MeetingLocator locator, string? scope, CancellationToken cancellationToken)
     {
-        var id = meetingId?.Trim();
-        if (string.IsNullOrEmpty(id))
-        {
-            throw new CalendarRequestException("'meetingId' must be the id of a meeting from list_meetings.");
-        }
-
         var isSeries = scope?.Trim().ToLowerInvariant() switch
         {
             null or "" or "occurrence" => false,
@@ -205,7 +218,7 @@ partial class CalendarService
             _ => throw new CalendarRequestException("'scope' must be 'occurrence' (this meeting only) or 'series' (the whole series).")
         };
 
-        var meeting = await CallGraphAsync(() => graphApi.GetEventAsync(graphToken, id, cancellationToken)).ConfigureAwait(false);
+        var meeting = await CallGraphAsync(() => FindEventAsync(graphToken, locator, cancellationToken)).ConfigureAwait(false);
 
         if (isSeries is false || meeting.Type is "seriesMaster")
         {
@@ -454,13 +467,22 @@ partial class CalendarService
 
 internal sealed record class Person(string Name, string Email, string? JobTitle, string? Department);
 
-internal sealed record class MeetingActionRequest(string? MeetingId, string? Scope, string? Comment);
+internal sealed record class MeetingActionRequest(string? MeetingId, string? Scope, string? Comment)
+{
+    public string? MeetingStart { get; init; }
+
+    public string? MeetingSubject { get; init; }
+}
 
 // What happened to the meeting: cancelled, deleted, accept, decline or tentative
 internal sealed record class MeetingActionResult(string Result, string Subject, string Start, bool IsSeries);
 
 internal sealed record class MeetingUpdateRequest(string? MeetingId, string? Scope)
 {
+    public string? MeetingStart { get; init; }
+
+    public string? MeetingSubject { get; init; }
+
     public string? Subject { get; init; }
 
     public string? Start { get; init; }
@@ -488,6 +510,9 @@ internal sealed record class MeetingUpdateRequest(string? MeetingId, string? Sco
     public string? ProjectName { get; init; }
 
     public bool RemoveProject { get; init; }
+
+    // null keeps the comment, an empty text removes it
+    public string? TimesheetComment { get; init; }
 
     public IReadOnlyCollection<string>? RepeatDays { get; init; }
 

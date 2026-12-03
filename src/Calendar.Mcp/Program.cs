@@ -6,6 +6,7 @@ using GarageGroup.Internal.Calendar.Mcp;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -39,7 +40,8 @@ var app = builder.Build();
 app.UseAuthentication();
 app.UseAuthorization();
 
-app.MapGet("/health", static () => Results.Ok(new { status = "Healthy" }));
+// The release workflow writes the version into Info:Version, and the deployment checks it here
+app.MapGet("/health", static (IConfiguration configuration) => Results.Ok(new { status = "Healthy", version = configuration["Info:Version"] }));
 app.MapMcp("/mcp").RequireAuthorization();
 
 app.Run();

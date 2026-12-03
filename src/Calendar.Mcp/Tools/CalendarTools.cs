@@ -11,6 +11,31 @@ namespace GarageGroup.Internal.Calendar.Mcp;
 [McpServerToolType]
 internal sealed class CalendarTools(CalendarService calendarService)
 {
+    [McpServerTool(Name = "get_my_profile", Title = "Who am I", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description(
+        "Returns the user's name, address, job title and department, the manager and the direct reports with their departments. " +
+        "Use it to apply the company rules of booking time that depend on the role: for example, a 1-1 with the manager or with a direct report.")]
+    public async Task<UserProfile> GetMyProfileAsync(CancellationToken cancellationToken)
+        =>
+        await RunAsync(() => calendarService.GetMyProfileAsync(cancellationToken)).ConfigureAwait(false);
+
+    [McpServerTool(Name = "get_meeting", Title = "Meeting details", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description(
+        "Returns everything about one meeting: time with the time zone and its UTC offset, organizer, every attendee with the address and the answer " +
+        "(accepted, declined, tentativelyAccepted, none, notResponded), the answer of the user (myResponse), cancellation, the full text, place, " +
+        "Teams link (joinUrl), Outlook link (webLink), project and timesheet comment. isUser marks the user among the attendees; the organizer is not among them. " +
+        "For a meeting of a series, 'series' has the rule of repeating and the first and the last date of the series (no endDate and count: no end).")]
+    public async Task<MeetingDetails> GetMeetingAsync(
+        [Description("'id' of the meeting from list_meetings, copied exactly")]
+        string? meetingId = null,
+        [Description("Start of the meeting as list_meetings returned it, for example 2026-12-03T12:30:00+03:00. Always pass it: the meeting is found by it if the id does not work")]
+        string? meetingStart = null,
+        [Description("Title of the meeting as list_meetings returned it. Always pass it")]
+        string? meetingSubject = null,
+        CancellationToken cancellationToken = default)
+        =>
+        await RunAsync(() => calendarService.GetMeetingAsync(new(meetingId, meetingStart, meetingSubject), cancellationToken)).ConfigureAwait(false);
+
     [McpServerTool(Name = "find_people", Title = "Find people", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
     [Description(
         "Finds people of the organization by a first name, a last name or the beginning of an email address. " +
@@ -28,8 +53,12 @@ internal sealed class CalendarTools(CalendarService calendarService)
         "Changes a meeting the user organizes: one meeting (scope 'occurrence', also one meeting of a series) or a whole series (scope 'series'). " +
         "Pass only what changes. The attendees get the updated invitation. Meetings in the past can be changed too.")]
     public async Task<Meeting> UpdateMeetingAsync(
-        [Description("'id' of the meeting from list_meetings")]
-        string meetingId,
+        [Description("'id' of the meeting from list_meetings, copied exactly")]
+        string? meetingId = null,
+        [Description("Start of the meeting as list_meetings returned it, for example 2026-12-03T12:30:00+03:00. Always pass it: the meeting is found by it if the id does not work")]
+        string? meetingStart = null,
+        [Description("Title of the meeting as list_meetings returned it. Always pass it")]
+        string? meetingSubject = null,
         [Description("'occurrence' for this meeting only (default) or 'series' for the whole series it belongs to")]
         string? scope = null,
         [Description("New title")]
@@ -60,6 +89,8 @@ internal sealed class CalendarTools(CalendarService calendarService)
         string? projectName = null,
         [Description("True to remove the project from the meeting")]
         bool removeProject = false,
+        [Description("New comment the time of the meeting is booked with; an empty text removes it")]
+        string? timesheetComment = null,
         [Description("New days of a weekly series: monday … sunday. Only with the scope 'series'")]
         string[]? repeatDays = null,
         [Description("New last date of a series, YYYY-MM-DD. Only with the scope 'series'")]
@@ -72,6 +103,8 @@ internal sealed class CalendarTools(CalendarService calendarService)
             () => calendarService.UpdateMeetingAsync(
                 new(meetingId, scope)
                 {
+                    MeetingStart = meetingStart,
+                    MeetingSubject = meetingSubject,
                     Subject = subject,
                     Start = start,
                     End = end,
@@ -86,6 +119,7 @@ internal sealed class CalendarTools(CalendarService calendarService)
                     ProjectType = projectType,
                     ProjectName = projectName,
                     RemoveProject = removeProject,
+                    TimesheetComment = timesheetComment,
                     RepeatDays = repeatDays,
                     RepeatUntil = repeatUntil,
                     RepeatCount = repeatCount
@@ -97,30 +131,42 @@ internal sealed class CalendarTools(CalendarService calendarService)
         "Cancels a meeting the user organizes: the attendees get a cancellation. A meeting without other people is removed. " +
         "For a meeting of another organizer use respond_meeting with 'decline'.")]
     public async Task<MeetingActionResult> CancelMeetingAsync(
-        [Description("'id' of the meeting from list_meetings")]
-        string meetingId,
+        [Description("'id' of the meeting from list_meetings, copied exactly")]
+        string? meetingId = null,
+        [Description("Start of the meeting as list_meetings returned it, for example 2026-12-03T12:30:00+03:00. Always pass it: the meeting is found by it if the id does not work")]
+        string? meetingStart = null,
+        [Description("Title of the meeting as list_meetings returned it. Always pass it")]
+        string? meetingSubject = null,
         [Description("'occurrence' for this meeting only (default) or 'series' for the whole series")]
         string? scope = null,
         [Description("Optional message to the attendees")]
         string? comment = null,
         CancellationToken cancellationToken = default)
         =>
-        await RunAsync(() => calendarService.CancelMeetingAsync(new(meetingId, scope, comment), cancellationToken)).ConfigureAwait(false);
+        await RunAsync(
+            () => calendarService.CancelMeetingAsync(
+                new(meetingId, scope, comment) { MeetingStart = meetingStart, MeetingSubject = meetingSubject }, cancellationToken)).ConfigureAwait(false);
 
     [McpServerTool(Name = "respond_meeting", Title = "Answer an invitation", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description("Answers an invitation of another organizer: accept, decline or tentative. The organizer gets the answer.")]
     public async Task<MeetingActionResult> RespondMeetingAsync(
-        [Description("'id' of the meeting from list_meetings")]
-        string meetingId,
         [Description("accept, decline or tentative")]
         string response,
+        [Description("'id' of the meeting from list_meetings, copied exactly")]
+        string? meetingId = null,
+        [Description("Start of the meeting as list_meetings returned it, for example 2026-12-03T12:30:00+03:00. Always pass it: the meeting is found by it if the id does not work")]
+        string? meetingStart = null,
+        [Description("Title of the meeting as list_meetings returned it. Always pass it")]
+        string? meetingSubject = null,
         [Description("'occurrence' for this meeting only (default) or 'series' for the whole series")]
         string? scope = null,
         [Description("Optional message to the organizer")]
         string? comment = null,
         CancellationToken cancellationToken = default)
         =>
-        await RunAsync(() => calendarService.RespondMeetingAsync(new(meetingId, scope, comment), response, cancellationToken)).ConfigureAwait(false);
+        await RunAsync(
+            () => calendarService.RespondMeetingAsync(
+                new(meetingId, scope, comment) { MeetingStart = meetingStart, MeetingSubject = meetingSubject }, response, cancellationToken)).ConfigureAwait(false);
 
     // A request the model can fix is returned to it as a tool error with the reason
     private static async Task<T> RunAsync<T>(Func<ValueTask<T>> call)
@@ -141,6 +187,7 @@ internal sealed class CalendarTools(CalendarService calendarService)
         "Times are returned in the time zone of the user's Outlook with the offset; 'timeZone' names it. " +
         "'description' is the beginning of the meeting text. 'project' is the project, opportunity, lead or incident " +
         "saved in the meeting by this bot (its id and type are those of the Timesheet tool); it is absent for other meetings. " +
+        "'timesheetComment' is the comment the user wants the time of the meeting booked with; it is absent when not set. " +
         "'isRecurring' is true for a meeting of a series. " +
         "'isCompact' is true when the period has many meetings: then they have no attendees, place, text and links; " +
         "ask for a shorter period to see them. " +
@@ -191,6 +238,10 @@ internal sealed class CalendarTools(CalendarService calendarService)
         [Description("Name of the project from the same results. Required with 'projectId'")]
         string? projectName = null,
         [Description(
+            "Optional comment the time of the meeting is booked with in the Timesheet service, for example #Sync. " +
+            "It is kept hidden in the meeting. Without it the meeting title is the comment")]
+        string? timesheetComment = null,
+        [Description(
             "Optional repetition for a series of meetings: daily, weekdays (Monday to Friday), weekly or monthly (on the day of 'start'). " +
             "'start' and 'end' are the first meeting of the series. Leave empty for a single meeting")]
         string? repeat = null,
@@ -214,6 +265,7 @@ internal sealed class CalendarTools(CalendarService calendarService)
                     ProjectId = projectId,
                     ProjectType = projectType,
                     ProjectName = projectName,
+                    TimesheetComment = timesheetComment,
                     Repeat = repeat,
                     RepeatDays = repeatDays,
                     RepeatInterval = repeatInterval,

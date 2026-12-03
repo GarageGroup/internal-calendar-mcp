@@ -31,12 +31,13 @@ public sealed class McpServerTest : IClassFixture<McpServerTest.Factory>
         this.factory = factory;
 
     [Fact]
-    public async Task Health_ExpectOk()
+    public async Task Health_ExpectOkWithVersion()
     {
         using var client = factory.CreateClient();
         using var response = await client.GetAsync(new Uri("/health", UriKind.Relative), TestContext.Current.CancellationToken);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Contains("\"version\":\"local\"", await response.Content.ReadAsStringAsync(TestContext.Current.CancellationToken), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -63,7 +64,7 @@ public sealed class McpServerTest : IClassFixture<McpServerTest.Factory>
         await using var client = await CreateMcpClientAsync();
         var tools = await client.ListToolsAsync(cancellationToken: TestContext.Current.CancellationToken);
 
-        Assert.Equal(["cancel_meeting", "create_meeting", "find_people", "list_meetings", "respond_meeting", "update_meeting"], tools.Select(static tool => tool.Name).Order(StringComparer.Ordinal));
+        Assert.Equal(["cancel_meeting", "create_meeting", "find_people", "get_meeting", "get_my_profile", "list_meetings", "respond_meeting", "update_meeting"], tools.Select(static tool => tool.Name).Order(StringComparer.Ordinal));
 
         var list = tools.Single(static tool => tool.Name == "list_meetings");
         Assert.True(list.ProtocolTool.Annotations?.ReadOnlyHint);
