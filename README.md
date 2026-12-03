@@ -52,8 +52,7 @@ MCP-сервер календаря Outlook для агента Telegram-бот�
 Права Graph приложения (delegated, с admin consent): `Calendars.ReadWrite`, `User.ReadBasic.All`, `User.Read.All`,
 (должность и отдел в поиске людей), `MailboxSettings.Read` (часовой пояс Outlook пользователя: в нём встречи создаются и показываются; без права — `Calendar:TimeZoneId`).
 
-Сервер и бот используют одно App Registration — то, через которое пользователи входят в бота
-(`bot-internal-gtimesheet-signin-<среда>`). Бот берёт токен на это же приложение, сервер обменивает его на Graph.
+Сервер и бот используют одно App Registration — то, через которое пользователи входят в бота. Бот берёт токен на это же приложение, сервер обменивает его на Graph.
 
 ## Настройки
 
@@ -127,14 +126,6 @@ dotnet run --urls http://localhost:5080
 CI/CD и инфраструктура описаны в [.infra/README.md](.infra/README.md): Release выкатывается на Test сам,
 на Prod — вручную через `deploy.yml`, ресурсы среды создаёт `install.yml`.
 
-Test развёрнут 02.12.2026 вручную, теми же ресурсами, что описывает `install.yml`:
-
-| Ресурс | Где |
-| --- | --- |
-| Web App `app-internal-calendar-mcp-test` (Linux, .NET 10, Always On) | подписка VS – MPN (PM04), `rg-garage-timesheet-test`, план `asp-garage-timesheet-test` |
-| Managed Identity `id-internal-calendar-mcp-test` | там же; federated credential `calendar-mcp-managed-identity` в App Registration `bot-internal-gtimesheet-signin-test` |
-| MCP server `calendar-mcp` (Garage Calendar MCP) | APIM `apim-integration-platform-test-01`: `https://apim-integration-platform-test-01.azure-api.net/calendar-mcp/mcp`, политика `validate-azure-ad-token`, без ключа подписки |
-
 Бот подключает сервер переменной `CALENDAR_MCP_URL` своего GitHub Environment (см. `.infra/README.md` бота).
 
 ## Сборка и тесты
@@ -142,3 +133,8 @@ Test развёрнут 02.12.2026 вручную, теми же ресурса�
 ```powershell
 dotnet test --solution Internal.Calendar.Mcp.slnx
 ```
+
+## Доступы и значения настроек
+
+Значения настроек (тенант, App Registration, подписки, ресурсы Azure) и доступы к средам выдаёт ответственный
+за проект. В репозитории их нет.
