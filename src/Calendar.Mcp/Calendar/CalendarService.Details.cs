@@ -96,6 +96,7 @@ partial class CalendarService
             Interval: recurrence.Pattern.Interval,
             DaysOfWeek: recurrence.Pattern.DaysOfWeek,
             DayOfMonth: recurrence.Pattern.DayOfMonth,
+            WeekOfMonth: recurrence.Pattern.Type is "relativeMonthly" ? recurrence.Pattern.Index ?? "first" : null,
             StartDate: recurrence.Range.StartDate,
             EndDate: recurrence.Range.Type is "endDate" ? NullIfEmpty(recurrence.Range.EndDate) : null,
             Count: recurrence.Range.Type is "numbered" ? recurrence.Range.NumberOfOccurrences : null);
@@ -158,8 +159,13 @@ internal sealed record class MeetingDetails(
 
     // Only for a meeting of a series
     public MeetingSeries? Series { get; init; }
+
+    // The title with the start in brackets, as in list_meetings: the bot remembers the meeting and its series by it
+    public string Name
+        =>
+        Start.Length >= 16 ? $"{Subject} ({Start[..10]} {Start[11..16]})" : Subject;
 }
 
 // Repeat: daily, weekly, absoluteMonthly, relativeMonthly, absoluteYearly or relativeYearly
 internal sealed record class MeetingSeries(
-    string Repeat, int Interval, IReadOnlyList<string>? DaysOfWeek, int? DayOfMonth, string StartDate, string? EndDate, int? Count);
+    string Repeat, int Interval, IReadOnlyList<string>? DaysOfWeek, int? DayOfMonth, string? WeekOfMonth, string StartDate, string? EndDate, int? Count);

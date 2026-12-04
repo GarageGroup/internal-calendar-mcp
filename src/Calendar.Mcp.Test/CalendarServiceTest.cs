@@ -367,6 +367,91 @@ public static class CalendarServiceTest
         Assert.Equal("2026-12-04T17:30:00+03:00", actual.Start);
     }
 
+    [Fact]
+    public static async Task CreateMeetingAsync_SeriesInNamedTimeZone_ExpectSeriesSavedInThatZone()
+    {
+        var context = new ServiceContext();
+
+        // 13:30 in Israel is 14:30 in Moscow in December; the series keeps 13:30 in Israel after the clocks change there
+        var actual = await context.Service.CreateMeetingAsync(
+            new("Series", "2026-12-04T13:30", "2026-12-04T14:00", null, null, null, true)
+            {
+                TimeZone = "Asia/Jerusalem",
+                Repeat = "weekly",
+                RepeatUntil = "2027-12-31"
+            },
+            TestContext.Current.CancellationToken);
+
+        var created = Assert.Single(context.Graph.Created);
+        Assert.Equal(new("2026-12-04T13:30:00", "Israel Standard Time"), created.Start);
+        Assert.Equal(new("2026-12-04T14:00:00", "Israel Standard Time"), created.End);
+        Assert.Equal("Israel Standard Time", created.Recurrence!.Range.RecurrenceTimeZone);
+        Assert.Equal("2026-12-04T14:30:00+03:00", actual.Start);
+    }
+
+    [Theory]
+    [InlineData("2026-12-04T14:30", "friday", "first")]
+    [InlineData("2027-01-07T14:30", "thursday", "first")]
+    [InlineData("2026-12-08T14:30", "tuesday", "second")]
+    [InlineData("2026-12-25T14:30", "friday", "last")]
+    [InlineData("2026-12-25T14:30", "friday", "fourth")]
+    public static async Task CreateMeetingAsync_MonthlyOnDayOfWeek_ExpectRelativeMonthlySeries(string start, string day, string week)
+    {
+        var context = new ServiceContext();
+
+        _ = await context.Service.CreateMeetingAsync(
+            new("Series", start, start[..11] + "15:00", null, null, null, true)
+            {
+                Repeat = "monthly",
+                RepeatDays = [day],
+                RepeatWeekOfMonth = week,
+                RepeatUntil = "2027-12-31"
+            },
+            TestContext.Current.CancellationToken);
+
+        var pattern = Assert.Single(context.Graph.Created).Recurrence!.Pattern;
+        Assert.Equal("relativeMonthly", pattern.Type);
+        Assert.Equal([day], pattern.DaysOfWeek!);
+        Assert.Equal(week, pattern.Index);
+        Assert.Null(pattern.DayOfMonth);
+    }
+
+    [Theory]
+    [InlineData("2026-12-11T14:30", "friday", "first")]
+    [InlineData("2026-12-04T14:30", "thursday", "first")]
+    [InlineData("2026-12-18T14:30", "friday", "last")]
+    [InlineData("2026-12-04T14:30", "friday", "fifth")]
+    public static async Task CreateMeetingAsync_MonthlyOnWrongDayOfWeek_ExpectCalendarRequestException(string start, string day, string week)
+    {
+        var context = new ServiceContext();
+
+        _ = await Assert.ThrowsAsync<CalendarRequestException>(
+            async () => await context.Service.CreateMeetingAsync(
+                new("Series", start, start[..11] + "15:00", null, null, null, true)
+                {
+                    Repeat = "monthly",
+                    RepeatDays = [day],
+                    RepeatWeekOfMonth = week,
+                    RepeatUntil = "2027-12-31"
+                },
+                TestContext.Current.CancellationToken));
+
+        Assert.Empty(context.Graph.Created);
+    }
+
+    [Fact]
+    public static async Task CreateMeetingAsync_UnknownTimeZone_ExpectCalendarRequestException()
+    {
+        var context = new ServiceContext();
+
+        _ = await Assert.ThrowsAsync<CalendarRequestException>(
+            async () => await context.Service.CreateMeetingAsync(
+                new("Sync", "2026-12-04T13:30", "2026-12-04T14:00", null, null, null, true) { TimeZone = "по мск" },
+                TestContext.Current.CancellationToken));
+
+        Assert.Empty(context.Graph.Created);
+    }
+
     [Theory]
     [InlineData("daily", "daily", null)]
     [InlineData("weekdays", "weekly", "monday,tuesday,wednesday,thursday,friday")]

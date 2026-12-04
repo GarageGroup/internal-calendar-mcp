@@ -397,6 +397,9 @@ internal sealed record class GraphRecurrencePattern(string Type, int Interval)
 
     public int? DayOfMonth { get; init; }
 
+    // The week of the month of a relative monthly series: first, second, third, fourth or last
+    public string? Index { get; init; }
+
     public string? FirstDayOfWeek { get; init; }
 }
 
