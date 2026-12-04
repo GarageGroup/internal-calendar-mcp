@@ -252,15 +252,16 @@ partial class CalendarService
         var oldEnd = CalendarTime.ParseGraphUtc(meeting.End);
         var duration = oldStart is not null && oldEnd is not null ? oldEnd.Value - oldStart.Value : TimeSpan.FromMinutes(30);
 
-        var startUtc = request.Start is null ? oldStart ?? throw new CalendarRequestException("'start' must be specified.") : ParseTime(request.Start, "start");
-        var endUtc = request.End is null ? startUtc + duration : ParseTime(request.End, "end");
+        var meetingZone = ParseTimeZone(request.TimeZone);
+        var startUtc = request.Start is null ? oldStart ?? throw new CalendarRequestException("'start' must be specified.") : ParseTime(request.Start, "start", meetingZone);
+        var endUtc = request.End is null ? startUtc + duration : ParseTime(request.End, "end", meetingZone);
 
         if (endUtc <= startUtc)
         {
             throw new CalendarRequestException("'end' must be later than 'start'.");
         }
 
-        return update with { Start = ToGraphTime(startUtc), End = ToGraphTime(endUtc) };
+        return update with { Start = ToGraphTime(startUtc, meetingZone), End = ToGraphTime(endUtc, meetingZone) };
     }
 
     // A series keeps its days: its meetings get a new time of day, other days of the week or another end
@@ -272,11 +273,15 @@ partial class CalendarService
                 "A series is moved with 'startTime' and 'endTime' (HH:mm) and 'repeatDays'; 'start' and 'end' are for one meeting.");
         }
 
-        if (request.StartTime is not null || request.EndTime is not null)
+        // A time zone the user named becomes the zone of the series: the new time of day is the time there over the year
+        var seriesZone = ParseTimeZone(request.TimeZone);
+        var hasZone = string.IsNullOrWhiteSpace(request.TimeZone) is false;
+
+        if (request.StartTime is not null || request.EndTime is not null || hasZone)
         {
-            var oldStart = TimeZoneInfo.ConvertTimeFromUtc(
-                CalendarTime.ParseGraphUtc(master.Start) ?? throw new CalendarRequestException("The series has no start."), zone);
-            var oldEnd = TimeZoneInfo.ConvertTimeFromUtc(CalendarTime.ParseGraphUtc(master.End) ?? oldStart, zone);
+            var startUtc = CalendarTime.ParseGraphUtc(master.Start) ?? throw new CalendarRequestException("The series has no start.");
+            var oldStart = TimeZoneInfo.ConvertTimeFromUtc(startUtc, seriesZone);
+            var oldEnd = TimeZoneInfo.ConvertTimeFromUtc(CalendarTime.ParseGraphUtc(master.End) ?? startUtc, seriesZone);
 
             var startTime = request.StartTime is null ? TimeOnly.FromDateTime(oldStart) : ParseTimeOfDay(request.StartTime, "startTime");
             var newStart = oldStart.Date + startTime.ToTimeSpan();
@@ -289,21 +294,41 @@ partial class CalendarService
 
             update = update with
             {
-                Start = ToGraphTime(TimeZoneInfo.ConvertTimeToUtc(newStart, zone)),
-                End = ToGraphTime(TimeZoneInfo.ConvertTimeToUtc(newEnd, zone))
+                Start = ToGraphTime(TimeZoneInfo.ConvertTimeToUtc(newStart, seriesZone), seriesZone),
+                End = ToGraphTime(TimeZoneInfo.ConvertTimeToUtc(newEnd, seriesZone), seriesZone)
             };
         }
 
-        if (HasRecurrenceChange(request) is false)
+        if (HasRecurrenceChange(request) is false && hasZone is false)
         {
             return update;
         }
 
         var recurrence = master.Recurrence ?? throw new CalendarRequestException("The series has no repetition to change.");
         var pattern = recurrence.Pattern;
-        var range = recurrence.Range;
+        var range = hasZone ? recurrence.Range with { RecurrenceTimeZone = CalendarTime.GetWindowsId(seriesZone) ?? "UTC" } : recurrence.Range;
 
-        if (request.RepeatDays is { Count: > 0 } days)
+        var startOfSeries = DateTime.SpecifyKind(
+            DateOnly.Parse(range.StartDate, CultureInfo.InvariantCulture).ToDateTime(TimeOnly.MinValue), DateTimeKind.Unspecified);
+
+        // Another type of repetition is a new rule, the same as for a new series. Days of a weekly series stay unless new ones are passed
+        // A week of the month alone makes a monthly series on a day of the week
+        if (string.IsNullOrWhiteSpace(request.Repeat) is false || string.IsNullOrWhiteSpace(request.RepeatWeekOfMonth) is false)
+        {
+            var repeat = string.IsNullOrWhiteSpace(request.Repeat) ? "monthly" : request.Repeat.Trim();
+            var keepsDays = repeat.Equals("weekly", StringComparison.OrdinalIgnoreCase) && pattern.Type is "weekly" ||
+                string.IsNullOrWhiteSpace(request.RepeatWeekOfMonth) is false && pattern.Type is "relativeMonthly";
+            var days = request.RepeatDays is { Count: > 0 } newDays ? newDays : keepsDays ? pattern.DaysOfWeek : null;
+
+            var parsed = MeetingRecurrence.Parse(
+                new(repeat, days, request.RepeatInterval, null, 1, request.RepeatWeekOfMonth),
+                startOfSeries,
+                range.RecurrenceTimeZone,
+                checkStartDay: false);
+
+            pattern = parsed!.Pattern;
+        }
+        else if (request.RepeatDays is { Count: > 0 } days)
         {
             if (pattern.Type is not "weekly")
             {
@@ -317,6 +342,16 @@ partial class CalendarService
                 checkStartDay: false);
 
             pattern = pattern with { DaysOfWeek = parsed!.Pattern.DaysOfWeek };
+        }
+
+        if (string.IsNullOrWhiteSpace(request.Repeat) && string.IsNullOrWhiteSpace(request.RepeatWeekOfMonth) && request.RepeatInterval is int interval)
+        {
+            if (interval is < 1 or > 99)
+            {
+                throw new CalendarRequestException("'repeatInterval' must be from 1 to 99.");
+            }
+
+            pattern = pattern with { Interval = interval };
         }
 
         if (string.IsNullOrWhiteSpace(request.RepeatUntil) is false || request.RepeatCount is not null)
@@ -430,7 +465,7 @@ partial class CalendarService
 
     private static bool HasRecurrenceChange(MeetingUpdateRequest request)
         =>
-        request.RepeatDays is { Count: > 0 } || string.IsNullOrWhiteSpace(request.RepeatUntil) is false || request.RepeatCount is not null;
+        string.IsNullOrWhiteSpace(request.Repeat) is false || string.IsNullOrWhiteSpace(request.RepeatWeekOfMonth) is false || request.RepeatDays is { Count: > 0 } || request.RepeatInterval is not null || string.IsNullOrWhiteSpace(request.RepeatUntil) is false || request.RepeatCount is not null;
 
     private static TimeOnly ParseTimeOfDay(string value, string name)
         =>
@@ -440,11 +475,15 @@ partial class CalendarService
 
     // The time is saved in the calendar time zone, the same way as when a meeting is created
     private GraphDateTime ToGraphTime(DateTime utc)
+        =>
+        ToGraphTime(utc, zone);
+
+    private static GraphDateTime ToGraphTime(DateTime utc, TimeZoneInfo timeZone)
     {
-        var windowsTimeZone = CalendarTime.GetWindowsId(zone);
+        var windowsTimeZone = CalendarTime.GetWindowsId(timeZone);
         return windowsTimeZone is null
             ? new(GraphCalendarApi.FormatUtc(utc), "UTC")
-            : new(GraphCalendarApi.FormatUtc(TimeZoneInfo.ConvertTimeFromUtc(utc, zone)), windowsTimeZone);
+            : new(GraphCalendarApi.FormatUtc(TimeZoneInfo.ConvertTimeFromUtc(utc, timeZone)), windowsTimeZone);
     }
 
     // An answer of Graph can have the time in any zone the request has set
@@ -514,7 +553,15 @@ internal sealed record class MeetingUpdateRequest(string? MeetingId, string? Sco
     // null keeps the comment, an empty text removes it
     public string? TimesheetComment { get; init; }
 
+    public string? TimeZone { get; init; }
+
+    public string? Repeat { get; init; }
+
     public IReadOnlyCollection<string>? RepeatDays { get; init; }
+
+    public int? RepeatInterval { get; init; }
+
+    public string? RepeatWeekOfMonth { get; init; }
 
     public string? RepeatUntil { get; init; }
 

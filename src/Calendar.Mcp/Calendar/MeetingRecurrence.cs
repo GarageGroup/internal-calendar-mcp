@@ -11,7 +11,8 @@ internal sealed record class MeetingRecurrenceRequest(
     IReadOnlyCollection<string>? Days,
     int? Interval,
     string? Until,
-    int? Count);
+    int? Count,
+    string? WeekOfMonth = null);
 
 internal static class MeetingRecurrence
 {
@@ -23,6 +24,8 @@ internal static class MeetingRecurrence
     private static readonly string[] Weekdays = ["monday", "tuesday", "wednesday", "thursday", "friday"];
 
     internal static readonly IReadOnlyCollection<string> Repeats = ["daily", "weekdays", "weekly", "monthly"];
+
+    internal static readonly string[] WeeksOfMonth = ["first", "second", "third", "fourth", "last"];
 
     // Returns the Graph recurrence or null for a single meeting. The start is the local start of the first meeting
     internal static GraphRecurrence? Parse(
@@ -44,6 +47,22 @@ internal static class MeetingRecurrence
 
         var startDay = localStart.DayOfWeek.ToString().ToLowerInvariant();
         var startDate = DateOnly.FromDateTime(localStart);
+
+        var weekOfMonth = request.WeekOfMonth?.Trim().ToLowerInvariant();
+        if (string.IsNullOrEmpty(weekOfMonth) is false)
+        {
+            if (repeat is not "monthly")
+            {
+                throw new CalendarRequestException("'repeatWeekOfMonth' is only for the repeat 'monthly'.");
+            }
+
+            if (WeeksOfMonth.Contains(weekOfMonth) is false)
+            {
+                throw new CalendarRequestException($"'repeatWeekOfMonth' must be one of: {string.Join(", ", WeeksOfMonth)}.");
+            }
+
+            return new(ParseRelativeMonthly(request.Days, weekOfMonth, interval, localStart, startDay, checkStartDay), ParseRange(request, startDate, recurrenceTimeZone));
+        }
 
         var pattern = repeat switch
         {
@@ -74,6 +93,40 @@ internal static class MeetingRecurrence
 
         return new(pattern, ParseRange(request, startDate, recurrenceTimeZone));
     }
+
+    // "The first Thursday of every month": one day of the week in one week of the month
+    private static GraphRecurrencePattern ParseRelativeMonthly(
+        IReadOnlyCollection<string>? days, string weekOfMonth, int interval, DateTime localStart, string startDay, bool checkStartDay)
+    {
+        var parsedDays = ParseDays(days, startDay);
+        if (parsedDays.Count is not 1)
+        {
+            throw new CalendarRequestException("A monthly series by the week of the month has one day in 'repeatDays'.");
+        }
+
+        var day = parsedDays[0];
+
+        // The first meeting must be one of the meetings of the series, otherwise Outlook moves the series
+        if (checkStartDay && (day != startDay || IsInWeekOfMonth(localStart, weekOfMonth) is false))
+        {
+            throw new CalendarRequestException(
+                $"'start' must be the {weekOfMonth} {day} of its month. Start the series on that date.");
+        }
+
+        return new("relativeMonthly", interval)
+        {
+            DaysOfWeek = [day],
+            Index = weekOfMonth,
+            FirstDayOfWeek = "monday"
+        };
+    }
+
+    // The fourth Friday of a month can also be its last one
+    private static bool IsInWeekOfMonth(DateTime date, string weekOfMonth)
+        =>
+        weekOfMonth is "last"
+            ? date.Day + 7 > DateTime.DaysInMonth(date.Year, date.Month)
+            : Array.IndexOf(WeeksOfMonth, weekOfMonth) == (date.Day - 1) / 7;
 
     private static List<string> ParseDays(IReadOnlyCollection<string>? days, string startDay)
     {

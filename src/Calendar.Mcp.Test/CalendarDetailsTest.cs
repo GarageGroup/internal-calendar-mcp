@@ -78,6 +78,7 @@ public static class CalendarDetailsTest
         var actual = await context.Service.GetMeetingAsync(new("one", null, null), TestContext.Current.CancellationToken);
 
         Assert.Equal("Sync", actual.Subject);
+        Assert.Equal("Sync (2026-12-03 16:00)", actual.Name);
         Assert.Equal("2026-12-03T16:00:00+03:00", actual.Start);
         Assert.Equal("Europe/Moscow", actual.TimeZone);
         Assert.Equal("UTC+3", actual.UtcOffset);

@@ -155,6 +155,129 @@ public static class CalendarChangeTest
         Assert.Equal("2026-11-30", recurrence.Range.StartDate);
     }
 
+    [Fact]
+    public static async Task UpdateMeetingAsync_SeriesNewInterval_ExpectIntervalChangedAndDaysKept()
+    {
+        var context = new ChangeContext();
+        context.Graph.Events["master"] = Meeting("master", "seriesMaster", "2026-11-30T09:00:00", "2026-11-30T09:30:00") with
+        {
+            Recurrence = new(
+                new("weekly", 1) { DaysOfWeek = ["friday"], FirstDayOfWeek = "monday" },
+                new("endDate", "2026-11-30", "Russian Standard Time") { EndDate = "2027-12-31" })
+        };
+
+        _ = await context.Service.UpdateMeetingAsync(new("master", "series") { RepeatInterval = 2 }, TestContext.Current.CancellationToken);
+
+        var recurrence = Assert.Single(context.Graph.Updates).Update.Recurrence!;
+        Assert.Equal(2, recurrence.Pattern.Interval);
+        Assert.Equal(["friday"], recurrence.Pattern.DaysOfWeek!);
+        Assert.Equal("2027-12-31", recurrence.Range.EndDate);
+    }
+
+    [Theory]
+    [InlineData("daily", null, 1, "daily", null)]
+    [InlineData("monthly", null, 1, "absoluteMonthly", null)]
+    [InlineData("weekdays", null, 1, "weekly", "monday,tuesday,wednesday,thursday,friday")]
+    [InlineData("weekly", 2, 2, "weekly", "friday")]
+    public static async Task UpdateMeetingAsync_SeriesNewRepeat_ExpectNewRuleAndSameEnd(
+        string repeat, int? interval, int expectedInterval, string expectedType, string? expectedDays)
+    {
+        var context = new ChangeContext();
+        context.Graph.Events["master"] = Meeting("master", "seriesMaster", "2026-12-04T09:00:00", "2026-12-04T09:30:00") with
+        {
+            Recurrence = new(
+                new("weekly", 1) { DaysOfWeek = ["friday"], FirstDayOfWeek = "monday" },
+                new("endDate", "2026-12-04", "Russian Standard Time") { EndDate = "2027-12-31" })
+        };
+
+        _ = await context.Service.UpdateMeetingAsync(
+            new("master", "series") { Repeat = repeat, RepeatInterval = interval }, TestContext.Current.CancellationToken);
+
+        var recurrence = Assert.Single(context.Graph.Updates).Update.Recurrence!;
+        Assert.Equal(expectedType, recurrence.Pattern.Type);
+        Assert.Equal(expectedInterval, recurrence.Pattern.Interval);
+        Assert.Equal(expectedDays, recurrence.Pattern.DaysOfWeek is null ? null : string.Join(",", recurrence.Pattern.DaysOfWeek));
+        Assert.Equal("2027-12-31", recurrence.Range.EndDate);
+        Assert.Equal("2026-12-04", recurrence.Range.StartDate);
+    }
+
+    [Fact]
+    public static async Task UpdateMeetingAsync_SeriesTimeInNamedTimeZone_ExpectSeriesMovedToThatZone()
+    {
+        var context = new ChangeContext();
+        context.Graph.Events["master"] = Meeting("master", "seriesMaster", "2026-11-30T09:00:00", "2026-11-30T09:30:00") with
+        {
+            Recurrence = new(
+                new("weekly", 1) { DaysOfWeek = ["monday"], FirstDayOfWeek = "monday" },
+                new("endDate", "2026-11-30", "Russian Standard Time") { EndDate = "2027-12-31" })
+        };
+
+        _ = await context.Service.UpdateMeetingAsync(
+            new("master", "series") { StartTime = "13:30", TimeZone = "Asia/Jerusalem" }, TestContext.Current.CancellationToken);
+
+        var update = Assert.Single(context.Graph.Updates).Update;
+        Assert.Equal(new("2026-11-30T13:30:00", "Israel Standard Time"), update.Start);
+        Assert.Equal(new("2026-11-30T14:00:00", "Israel Standard Time"), update.End);
+        Assert.Equal("Israel Standard Time", update.Recurrence!.Range.RecurrenceTimeZone);
+        Assert.Equal(["monday"], update.Recurrence.Pattern.DaysOfWeek!);
+    }
+
+    [Fact]
+    public static async Task UpdateMeetingAsync_SeriesToFirstThursdayOfMonth_ExpectRelativeMonthlyAndSameEnd()
+    {
+        var context = new ChangeContext();
+        context.Graph.Events["master"] = Meeting("master", "seriesMaster", "2026-12-04T09:00:00", "2026-12-04T09:30:00") with
+        {
+            Recurrence = new(
+                new("weekly", 2) { DaysOfWeek = ["friday"], FirstDayOfWeek = "monday" },
+                new("endDate", "2026-12-04", "Russian Standard Time") { EndDate = "2027-12-31" })
+        };
+
+        _ = await context.Service.UpdateMeetingAsync(
+            new("master", "series") { RepeatWeekOfMonth = "first", RepeatDays = ["thursday"] }, TestContext.Current.CancellationToken);
+
+        var recurrence = Assert.Single(context.Graph.Updates).Update.Recurrence!;
+        Assert.Equal("relativeMonthly", recurrence.Pattern.Type);
+        Assert.Equal(1, recurrence.Pattern.Interval);
+        Assert.Equal(["thursday"], recurrence.Pattern.DaysOfWeek!);
+        Assert.Equal("first", recurrence.Pattern.Index);
+        Assert.Equal("2027-12-31", recurrence.Range.EndDate);
+    }
+
+    [Fact]
+    public static async Task UpdateMeetingAsync_OccurrenceInNamedTimeZone_ExpectMeetingSavedInThatZone()
+    {
+        var context = new ChangeContext();
+        context.Graph.Events["one"] = Meeting("one", "singleInstance", "2026-12-01T07:00:00", "2026-12-01T08:00:00");
+
+        _ = await context.Service.UpdateMeetingAsync(
+            new("one", "occurrence") { Start = "2026-12-02T15:00", TimeZone = "Asia/Jerusalem" }, TestContext.Current.CancellationToken);
+
+        var update = Assert.Single(context.Graph.Updates).Update;
+        Assert.Equal(new("2026-12-02T15:00:00", "Israel Standard Time"), update.Start);
+        Assert.Equal(new("2026-12-02T16:00:00", "Israel Standard Time"), update.End);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    public static async Task UpdateMeetingAsync_SeriesWrongInterval_ExpectCalendarRequestException(int interval)
+    {
+        var context = new ChangeContext();
+        context.Graph.Events["master"] = Meeting("master", "seriesMaster", "2026-11-30T09:00:00", "2026-11-30T09:30:00") with
+        {
+            Recurrence = new(
+                new("weekly", 1) { DaysOfWeek = ["friday"], FirstDayOfWeek = "monday" },
+                new("endDate", "2026-11-30", "Russian Standard Time") { EndDate = "2027-12-31" })
+        };
+
+        _ = await Assert.ThrowsAsync<CalendarRequestException>(
+            async () => await context.Service.UpdateMeetingAsync(
+                new("master", "series") { RepeatInterval = interval }, TestContext.Current.CancellationToken));
+
+        Assert.Empty(context.Graph.Updates);
+    }
+
     [Theory]
     [InlineData("one", "occurrence", null, "15:00")]
     [InlineData("master", "series", "2026-12-02T15:00:00+03:00", null)]

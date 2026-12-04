@@ -91,8 +91,16 @@ internal sealed class CalendarTools(CalendarService calendarService)
         bool removeProject = false,
         [Description("New comment the time of the meeting is booked with; an empty text removes it")]
         string? timesheetComment = null,
+        [Description("Optional time zone the user named, for example Europe/Moscow or Asia/Jerusalem. The meeting is saved in it and keeps its time there over the year; 'start', 'end', 'startTime' and 'endTime' without an offset are the time in it. Leave empty for the time zone of the user's Outlook")]
+        string? timeZone = null,
+        [Description("New type of repetition of a series: daily, weekdays, weekly or monthly. Only with the scope 'series'")]
+        string? repeat = null,
         [Description("New days of a weekly series: monday … sunday. Only with the scope 'series'")]
         string[]? repeatDays = null,
+        [Description("New interval of a series: every N days, weeks or months. Only with the scope 'series'")]
+        int? repeatInterval = null,
+        [Description("Week of the month of a monthly series on a day of the week: first, second, third, fourth or last, with one day in 'repeatDays'. For example the first Thursday of every month. Only with the scope 'series' and the repeat 'monthly'")]
+        string? repeatWeekOfMonth = null,
         [Description("New last date of a series, YYYY-MM-DD. Only with the scope 'series'")]
         string? repeatUntil = null,
         [Description("New number of meetings of a series instead of 'repeatUntil'. Only with the scope 'series'")]
@@ -120,7 +128,11 @@ internal sealed class CalendarTools(CalendarService calendarService)
                     ProjectName = projectName,
                     RemoveProject = removeProject,
                     TimesheetComment = timesheetComment,
+                    TimeZone = timeZone,
+                    Repeat = repeat,
                     RepeatDays = repeatDays,
+                    RepeatInterval = repeatInterval,
+                    RepeatWeekOfMonth = repeatWeekOfMonth,
                     RepeatUntil = repeatUntil,
                     RepeatCount = repeatCount
                 },
@@ -244,6 +256,8 @@ internal sealed class CalendarTools(CalendarService calendarService)
             "Optional comment the time of the meeting is booked with in the Timesheet service, for example #Sync. " +
             "It is kept hidden in the meeting. Without it the meeting title is the comment")]
         string? timesheetComment = null,
+        [Description("Optional time zone the user named, for example Europe/Moscow or Asia/Jerusalem. The meeting is saved in it and keeps its time there over the year; 'start' and 'end' without an offset are the time in it. Leave empty for the time zone of the user's Outlook")]
+        string? timeZone = null,
         [Description(
             "Optional repetition for a series of meetings: daily, weekdays (Monday to Friday), weekly or monthly (on the day of 'start'). " +
             "'start' and 'end' are the first meeting of the series. Leave empty for a single meeting")]
@@ -254,6 +268,8 @@ internal sealed class CalendarTools(CalendarService calendarService)
         string[]? repeatDays = null,
         [Description("Repeat every N days, weeks or months. 1 by default")]
         int? repeatInterval = null,
+        [Description("Week of the month of a monthly series on a day of the week: first, second, third, fourth or last, with one day in 'repeatDays'. For example the first Thursday of every month ('start' is the first such date). Without it a monthly series is on the day of 'start'")]
+        string? repeatWeekOfMonth = null,
         [Description("Last date of the series in the format YYYY-MM-DD, for example the end of the year. A series needs it or 'repeatCount'")]
         string? repeatUntil = null,
         [Description("Number of meetings in the series, instead of 'repeatUntil'")]
@@ -269,9 +285,11 @@ internal sealed class CalendarTools(CalendarService calendarService)
                     ProjectType = projectType,
                     ProjectName = projectName,
                     TimesheetComment = timesheetComment,
+                    TimeZone = timeZone,
                     Repeat = repeat,
                     RepeatDays = repeatDays,
                     RepeatInterval = repeatInterval,
+                    RepeatWeekOfMonth = repeatWeekOfMonth,
                     RepeatUntil = repeatUntil,
                     RepeatCount = repeatCount
                 },

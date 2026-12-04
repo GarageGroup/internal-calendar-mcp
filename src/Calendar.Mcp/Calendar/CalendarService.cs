@@ -79,8 +79,10 @@ internal sealed partial class CalendarService(
             throw new CalendarRequestException($"'subject' must not be longer than {MaxSubjectLength} characters.");
         }
 
-        var startUtc = ParseTime(request.Start, "start");
-        var endUtc = ParseTime(request.End, "end");
+        // A meeting in a time zone the user named is saved in that zone: a series keeps its time there over the year
+        var meetingZone = ParseTimeZone(request.TimeZone);
+        var startUtc = ParseTime(request.Start, "start", meetingZone);
+        var endUtc = ParseTime(request.End, "end", meetingZone);
 
         if (endUtc <= startUtc)
         {
@@ -105,12 +107,12 @@ internal sealed partial class CalendarService(
 
         // The meeting is saved in the time zone of the calendar, so a series keeps its local time over the year.
         // If the zone has no Windows name, the meeting is saved in UTC
-        var windowsTimeZone = CalendarTime.GetWindowsId(zone);
-        var localStart = TimeZoneInfo.ConvertTimeFromUtc(startUtc, zone);
-        var localEnd = TimeZoneInfo.ConvertTimeFromUtc(endUtc, zone);
+        var windowsTimeZone = CalendarTime.GetWindowsId(meetingZone);
+        var localStart = TimeZoneInfo.ConvertTimeFromUtc(startUtc, meetingZone);
+        var localEnd = TimeZoneInfo.ConvertTimeFromUtc(endUtc, meetingZone);
 
         var recurrence = MeetingRecurrence.Parse(
-            new(request.Repeat, request.RepeatDays, request.RepeatInterval, request.RepeatUntil, request.RepeatCount),
+            new(request.Repeat, request.RepeatDays, request.RepeatInterval, request.RepeatUntil, request.RepeatCount, request.RepeatWeekOfMonth),
             localStart,
             windowsTimeZone ?? "UTC");
 
@@ -201,7 +203,11 @@ internal sealed partial class CalendarService(
 
     private DateTime ParseTime(string? value, string name)
         =>
-        CalendarTime.TryParseToUtc(value, zone, out var utc)
+        ParseTime(value, name, zone);
+
+    private static DateTime ParseTime(string? value, string name, TimeZoneInfo timeZone)
+        =>
+        CalendarTime.TryParseToUtc(value, timeZone, out var utc)
             ? utc
             : throw new CalendarRequestException($"'{name}' must be a date and time in the ISO 8601 format, for example 2026-12-01T10:00:00+03:00.");
 
@@ -369,6 +375,22 @@ internal sealed partial class CalendarService(
         string.IsNullOrEmpty(value) ? null : value;
 }
 
+partial class CalendarService
+{
+    // The time zone the user named by its IANA or Windows name; without it the time zone of the user's Outlook
+    private TimeZoneInfo ParseTimeZone(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return zone;
+        }
+
+        return TimeZoneInfo.TryFindSystemTimeZoneById(value.Trim(), out var timeZone)
+            ? timeZone
+            : throw new CalendarRequestException($"'{value}' is not a time zone. Use a name such as Europe/Moscow or Asia/Jerusalem.");
+    }
+}
+
 // The message is returned to the model, so it must never contain tokens or internal details
 internal sealed class CalendarRequestException(string message) : Exception(message);
 
@@ -389,11 +411,15 @@ internal sealed record class MeetingCreateRequest(
 
     public string? TimesheetComment { get; init; }
 
+    public string? TimeZone { get; init; }
+
     public string? Repeat { get; init; }
 
     public IReadOnlyCollection<string>? RepeatDays { get; init; }
 
     public int? RepeatInterval { get; init; }
+
+    public string? RepeatWeekOfMonth { get; init; }
 
     public string? RepeatUntil { get; init; }
 
