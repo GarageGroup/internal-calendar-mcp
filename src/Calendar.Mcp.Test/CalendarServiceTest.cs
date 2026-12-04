@@ -70,6 +70,30 @@ public static class CalendarServiceTest
     }
 
     [Fact]
+    public static async Task ListMeetingsAsync_OrganizerByAnotherAliasOfUser_ExpectOrganizerByOutlook()
+    {
+        var context = new ServiceContext();
+        context.Graph.Page = new()
+        {
+            Value =
+            [
+                new()
+                {
+                    Id = "event-id",
+                    Start = new("2026-12-04T13:30:00.0000000", "UTC"),
+                    End = new("2026-12-04T14:30:00.0000000", "UTC"),
+                    Organizer = new(new("p.moskovoy@example.com", "Pavel Moskovoy")),
+                    IsOrganizer = true
+                }
+            ]
+        };
+
+        var actual = await context.Service.ListMeetingsAsync("2026-12-04T00:00", "2026-12-05T00:00", TestContext.Current.CancellationToken);
+
+        Assert.True(Assert.Single(actual.Meetings).IsOrganizer);
+    }
+
+    [Fact]
     public static async Task ListMeetingsAsync_UserOrganizesTeamsMeeting_ExpectNamesOnlyWithoutUserAndTeamsPlace()
     {
         var context = new ServiceContext();

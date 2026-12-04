@@ -36,7 +36,7 @@ internal sealed class GraphCalendarApi(HttpClient httpClient, Uri baseAddress) :
     private const int PageSize = 100;
 
     private const string EventFields =
-        "id,subject,start,end,isAllDay,isCancelled,location,organizer,attendees,isOnlineMeeting,onlineMeeting,bodyPreview,webLink,type";
+        "id,subject,start,end,isAllDay,isCancelled,location,organizer,attendees,isOnlineMeeting,onlineMeeting,bodyPreview,webLink,type,isOrganizer";
 
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web)
     {
@@ -116,7 +116,7 @@ internal sealed class GraphCalendarApi(HttpClient httpClient, Uri baseAddress) :
     {
         var query = string.Join(
             '&',
-            "$select=" + EventFields + ",isOrganizer,seriesMasterId,recurrence,body,responseStatus,originalStartTimeZone",
+            "$select=" + EventFields + ",seriesMasterId,recurrence,body,responseStatus,originalStartTimeZone",
             "$expand=" + Uri.EscapeDataString(ProjectPropertiesExpand));
 
         using var request = CreateRequest(HttpMethod.Get, $"me/events/{Uri.EscapeDataString(eventId)}?{query}", graphToken);
