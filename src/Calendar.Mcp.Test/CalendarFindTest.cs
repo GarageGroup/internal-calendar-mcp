@@ -93,9 +93,28 @@ public static class CalendarFindTest
         var context = new FindContext();
         context.Graph.Page = new() { Value = [Meeting("c", "Canceled: Тестовая встреча", "2026-12-03T09:30:00") with { IsCancelled = true }] };
 
-        var actual = await context.Service.ListMeetingsAsync("2026-12-03T00:00", "2026-12-04T00:00", TestContext.Current.CancellationToken);
+        var actual = await context.Service.ListMeetingsAsync(
+            "2026-12-03T00:00", "2026-12-04T00:00", includeCancelled: true, TestContext.Current.CancellationToken);
 
         Assert.Equal("Тестовая встреча", Assert.Single(actual.Meetings).Subject);
+    }
+
+    [Fact]
+    public static async Task ListMeetingsAsync_CancelledMeetingNotAskedFor_ExpectOnlyOtherMeetings()
+    {
+        var context = new FindContext();
+        context.Graph.Page = new()
+        {
+            Value =
+            [
+                Meeting("c", "Canceled: Тестовая встреча", "2026-12-03T09:30:00") with { IsCancelled = true },
+                Meeting("p", "GT: Портал SD", "2026-12-03T09:30:00")
+            ]
+        };
+
+        var actual = await context.Service.ListMeetingsAsync("2026-12-03T00:00", "2026-12-04T00:00", TestContext.Current.CancellationToken);
+
+        Assert.Equal("GT: Портал SD", Assert.Single(actual.Meetings).Subject);
     }
 
     private static GraphEvent Meeting(string id, string subject, string startUtc)

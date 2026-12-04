@@ -189,6 +189,7 @@ internal sealed class CalendarTools(CalendarService calendarService)
         "saved in the meeting by this bot (its id and type are those of the Timesheet tool); it is absent for other meetings. " +
         "'timesheetComment' is the comment the user wants the time of the meeting booked with; it is absent when not set. " +
         "'isRecurring' is true for a meeting of a series. " +
+        "Cancelled meetings are left out unless 'includeCancelled' is true. " +
         "'isCompact' is true when the period has many meetings: then they have no attendees, place, text and links; " +
         "ask for a shorter period to see them. " +
         "'hasMore' is true when not all meetings fit into the answer: " +
@@ -198,11 +199,13 @@ internal sealed class CalendarTools(CalendarService calendarService)
         string from,
         [Description("End of the period in ISO 8601, for example 2026-12-02T00:00:00+03:00. Must be later than 'from'")]
         string to,
-        CancellationToken cancellationToken)
+        [Description("True only when the user asks about cancelled meetings: then they are returned too, with 'isCancelled' true")]
+        bool includeCancelled = false,
+        CancellationToken cancellationToken = default)
     {
         try
         {
-            return await calendarService.ListMeetingsAsync(from, to, cancellationToken).ConfigureAwait(false);
+            return await calendarService.ListMeetingsAsync(from, to, includeCancelled, cancellationToken).ConfigureAwait(false);
         }
         catch (CalendarRequestException exception)
         {
