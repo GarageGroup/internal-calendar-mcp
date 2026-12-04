@@ -35,7 +35,8 @@ partial class CalendarService
         var userEmail = userTokenAccessor.GetUserEmail();
         var start = CalendarTime.ParseGraphUtc(value.Start);
 
-        var description = MeetingText.WithoutTeamsBlock(value.Body?.Content);
+        // The project has a row of its own in the card: its line in the text is not repeated
+        var description = NullIfEmpty(RemoveLine(MeetingText.WithoutTeamsBlock(value.Body?.Content), meeting.Project?.TextLine));
 
         // A meeting in Telemost, Zoom or another service has its link only in the text: it becomes the link to join
         var joinUrl = meeting.JoinUrl;

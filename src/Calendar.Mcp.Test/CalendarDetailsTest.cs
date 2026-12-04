@@ -96,6 +96,32 @@ public static class CalendarDetailsTest
     }
 
     [Fact]
+    public static async Task GetMeetingAsync_ProjectLineInText_ExpectDescriptionWithoutIt()
+    {
+        var context = new DetailsContext();
+        context.Graph.Events["one"] = new()
+        {
+            Id = "one",
+            Type = "singleInstance",
+            Subject = "X5. Meeting with Marketing",
+            Start = new("2026-12-04T12:30:00", "UTC"),
+            End = new("2026-12-04T13:00:00", "UTC"),
+            Body = new("text", "https://x5group.ktalk.ru/1\r\n\r\nПроект: X5\r\n\r\nПроект: X5"),
+            SingleValueExtendedProperties =
+            [
+                new(MeetingProject.IdPropertyId, "839bb7ea-6e1f-4ba0-a5fb-a63769a20e65"),
+                new(MeetingProject.TypePropertyId, "Project"),
+                new(MeetingProject.NamePropertyId, "X5")
+            ]
+        };
+
+        var actual = await context.Service.GetMeetingAsync(new("one", null, null), TestContext.Current.CancellationToken);
+
+        Assert.Equal("X5", actual.Project?.Name);
+        Assert.Equal("https://x5group.ktalk.ru/1", actual.Description);
+    }
+
+    [Fact]
     public static async Task GetMeetingAsync_MeetingSetInAnotherTimeZone_ExpectOriginalTime()
     {
         var context = new DetailsContext();

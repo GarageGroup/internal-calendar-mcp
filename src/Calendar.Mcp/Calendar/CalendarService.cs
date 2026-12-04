@@ -100,7 +100,8 @@ internal sealed partial class CalendarService(
         var project = ParseProject(request.ProjectId, request.ProjectType, request.ProjectName);
         var timesheetComment = ParseTimesheetComment(request.TimesheetComment);
 
-        // The project is also written as a line of the text, so people see it in Outlook
+        // The project is also written as a line of the text, so people see it in Outlook. A line the model passed is not repeated
+        description = project is null ? description : RemoveLine(description, project.TextLine);
         var text = project is null
             ? description
             : string.IsNullOrEmpty(description) ? project.TextLine : description + "\n\n" + project.TextLine;

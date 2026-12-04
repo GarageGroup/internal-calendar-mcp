@@ -433,7 +433,10 @@ partial class CalendarService
             throw new CalendarRequestException($"'description' must not be longer than {MaxDescriptionLength} characters.");
         }
 
-        var text = description ?? RemoveLine(meeting.Body?.Content, oldProject?.TextLine);
+        // The model may pass the text with the project line it was shown: the line is written once
+        var text = description is null
+            ? RemoveLine(meeting.Body?.Content, oldProject?.TextLine)
+            : RemoveLine(RemoveLine(description, oldProject?.TextLine), project?.TextLine);
         text = project is null ? text : string.IsNullOrWhiteSpace(text) ? project.TextLine : text.TrimEnd() + "\n\n" + project.TextLine;
 
         return update with { Body = new("text", text ?? string.Empty) };
