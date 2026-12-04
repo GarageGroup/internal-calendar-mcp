@@ -116,7 +116,7 @@ internal sealed class GraphCalendarApi(HttpClient httpClient, Uri baseAddress) :
     {
         var query = string.Join(
             '&',
-            "$select=" + EventFields + ",isOrganizer,seriesMasterId,recurrence,body,responseStatus",
+            "$select=" + EventFields + ",isOrganizer,seriesMasterId,recurrence,body,responseStatus,originalStartTimeZone",
             "$expand=" + Uri.EscapeDataString(ProjectPropertiesExpand));
 
         using var request = CreateRequest(HttpMethod.Get, $"me/events/{Uri.EscapeDataString(eventId)}?{query}", graphToken);
@@ -342,6 +342,9 @@ internal sealed record class GraphEvent
     public string? SeriesMasterId { get; init; }
 
     public GraphRecurrence? Recurrence { get; init; }
+
+    // The time zone the meeting was set in by its organizer, by its Windows name
+    public string? OriginalStartTimeZone { get; init; }
 
     public GraphItemBody? Body { get; init; }
 

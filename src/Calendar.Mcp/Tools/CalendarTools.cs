@@ -24,7 +24,8 @@ internal sealed class CalendarTools(CalendarService calendarService)
         "Returns everything about one meeting: time with the time zone and its UTC offset, organizer, every attendee with the address and the answer " +
         "(accepted, declined, tentativelyAccepted, none, notResponded), the answer of the user (myResponse), cancellation, the full text, place, " +
         "Teams link (joinUrl), Outlook link (webLink), project and timesheet comment. isUser marks the user among the attendees; the organizer is not among them. " +
-        "For a meeting of a series, 'series' has the rule of repeating and the first and the last date of the series (no endDate and count: no end).")]
+        "For a meeting of a series, 'series' has the rule of repeating and the first and the last date of the series (no endDate and count: no end). " +
+        "For a meeting set in another time zone than the user's, 'original' has that zone, its offset and the start and end in it.")]
     public async Task<MeetingDetails> GetMeetingAsync(
         [Description("'id' of the meeting from list_meetings, copied exactly")]
         string? meetingId = null,

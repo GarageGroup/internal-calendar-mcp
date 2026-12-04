@@ -84,8 +84,30 @@ partial class CalendarService
         {
             Project = meeting.Project,
             TimesheetComment = meeting.TimesheetComment,
-            Series = recurrence is null ? null : ToSeries(recurrence)
+            Series = recurrence is null ? null : ToSeries(recurrence),
+            Original = ToOriginalTime(value, start)
         };
+    }
+
+    // The time in the time zone the meeting was set in, when it is another zone than the user's:
+    // a series set in Moscow keeps the Moscow time, and the user sees both. A zone without a known name is not shown
+    private OriginalMeetingTime? ToOriginalTime(GraphEvent value, DateTime? start)
+    {
+        var name = value.OriginalStartTimeZone?.Trim();
+        if (start is null || string.IsNullOrEmpty(name) || TimeZoneInfo.TryFindSystemTimeZoneById(name, out var meetingZone) is false ||
+            meetingZone.HasSameRules(zone))
+        {
+            return null;
+        }
+
+        var end = CalendarTime.ParseGraphUtc(value.End) ?? start.Value;
+        var ianaId = meetingZone.HasIanaId ? meetingZone.Id : TimeZoneInfo.TryConvertWindowsIdToIanaId(meetingZone.Id, out var iana) ? iana : meetingZone.Id;
+
+        return new(
+            TimeZone: ianaId,
+            UtcOffset: FormatOffset(meetingZone.GetUtcOffset(start.Value)),
+            Start: CalendarTime.Format(start.Value, meetingZone),
+            End: CalendarTime.Format(end, meetingZone));
     }
 
     // How the series repeats and when it starts and ends. Without EndDate and Count the series has no end
@@ -160,11 +182,17 @@ internal sealed record class MeetingDetails(
     // Only for a meeting of a series
     public MeetingSeries? Series { get; init; }
 
+    // Only for a meeting set in another time zone than the user's
+    public OriginalMeetingTime? Original { get; init; }
+
     // The title with the start in brackets, as in list_meetings: the bot remembers the meeting and its series by it
     public string Name
         =>
         Start.Length >= 16 ? $"{Subject} ({Start[..10]} {Start[11..16]})" : Subject;
 }
+
+// The start and the end of a meeting in the time zone it was set in
+internal sealed record class OriginalMeetingTime(string TimeZone, string UtcOffset, string Start, string End);
 
 // Repeat: daily, weekly, absoluteMonthly, relativeMonthly, absoluteYearly or relativeYearly
 internal sealed record class MeetingSeries(
