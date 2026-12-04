@@ -96,6 +96,75 @@ public static class CalendarDetailsTest
     }
 
     [Fact]
+    public static async Task GetMeetingAsync_ProjectLineInText_ExpectDescriptionWithoutIt()
+    {
+        var context = new DetailsContext();
+        context.Graph.Events["one"] = new()
+        {
+            Id = "one",
+            Type = "singleInstance",
+            Subject = "X5. Meeting with Marketing",
+            Start = new("2026-12-04T12:30:00", "UTC"),
+            End = new("2026-12-04T13:00:00", "UTC"),
+            Body = new("text", "https://x5group.ktalk.ru/1\r\n\r\nПроект: X5\r\n\r\nПроект: X5"),
+            SingleValueExtendedProperties =
+            [
+                new(MeetingProject.IdPropertyId, "839bb7ea-6e1f-4ba0-a5fb-a63769a20e65"),
+                new(MeetingProject.TypePropertyId, "Project"),
+                new(MeetingProject.NamePropertyId, "X5")
+            ]
+        };
+
+        var actual = await context.Service.GetMeetingAsync(new("one", null, null), TestContext.Current.CancellationToken);
+
+        Assert.Equal("X5", actual.Project?.Name);
+        Assert.Equal("https://x5group.ktalk.ru/1", actual.Description);
+    }
+
+    [Fact]
+    public static async Task GetMeetingAsync_MeetingSetInAnotherTimeZone_ExpectOriginalTime()
+    {
+        var context = new DetailsContext();
+        context.Graph.Events["one"] = new()
+        {
+            Id = "one",
+            Type = "occurrence",
+            Subject = "Sync",
+            Start = new("2026-12-03T13:00:00", "UTC"),
+            End = new("2026-12-03T13:30:00", "UTC"),
+            OriginalStartTimeZone = "Israel Standard Time"
+        };
+
+        var actual = await context.Service.GetMeetingAsync(new("one", null, null), TestContext.Current.CancellationToken);
+
+        Assert.Equal("2026-12-03T16:00:00+03:00", actual.Start);
+        Assert.Equal(new OriginalMeetingTime("Asia/Jerusalem", "UTC+2", "2026-12-03T15:00:00+02:00", "2026-12-03T15:30:00+02:00"), actual.Original);
+    }
+
+    [Theory]
+    [InlineData("Russian Standard Time")]
+    [InlineData("Europe/Moscow")]
+    [InlineData("tzone://Microsoft/Custom")]
+    [InlineData(null)]
+    public static async Task GetMeetingAsync_MeetingSetInUserTimeZoneOrUnknownZone_ExpectNoOriginalTime(string? timeZone)
+    {
+        var context = new DetailsContext();
+        context.Graph.Events["one"] = new()
+        {
+            Id = "one",
+            Type = "occurrence",
+            Subject = "Sync",
+            Start = new("2026-12-03T13:00:00", "UTC"),
+            End = new("2026-12-03T13:30:00", "UTC"),
+            OriginalStartTimeZone = timeZone
+        };
+
+        var actual = await context.Service.GetMeetingAsync(new("one", null, null), TestContext.Current.CancellationToken);
+
+        Assert.Null(actual.Original);
+    }
+
+    [Fact]
     public static async Task GetMeetingAsync_OwnMeetingWithLongText_ExpectNoMyResponseAndTextCut()
     {
         var context = new DetailsContext();

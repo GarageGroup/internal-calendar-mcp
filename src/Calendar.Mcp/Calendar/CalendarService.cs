@@ -100,7 +100,8 @@ internal sealed partial class CalendarService(
         var project = ParseProject(request.ProjectId, request.ProjectType, request.ProjectName);
         var timesheetComment = ParseTimesheetComment(request.TimesheetComment);
 
-        // The project is also written as a line of the text, so people see it in Outlook
+        // The project is also written as a line of the text, so people see it in Outlook. A line the model passed is not repeated
+        description = project is null ? description : RemoveLine(description, project.TextLine);
         var text = project is null
             ? description
             : string.IsNullOrEmpty(description) ? project.TextLine : description + "\n\n" + project.TextLine;
@@ -308,7 +309,8 @@ internal sealed partial class CalendarService(
 
         // The user is not listed among the people of the meeting: the agent talks to them
         var userEmail = userTokenAccessor.GetUserEmail();
-        var isOrganizer = IsUser(value.Organizer?.EmailAddress, userEmail);
+        // Outlook knows the organizer even when the address of the organizer is another alias of the user
+        var isOrganizer = value.IsOrganizer ?? IsUser(value.Organizer?.EmailAddress, userEmail);
 
         // The place of an online meeting is only the name of Teams, it says nothing new
         var location = value.IsOnlineMeeting && value.Location?.DisplayName?.Contains("Teams", StringComparison.OrdinalIgnoreCase) is true

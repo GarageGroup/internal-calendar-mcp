@@ -336,6 +336,28 @@ public static class CalendarChangeTest
         Assert.Equal(new MeetingProject(ProjectId, "Lead", "New lead"), actual.Project);
     }
 
+    [Fact]
+    public static async Task UpdateMeetingAsync_DescriptionWithProjectLine_ExpectProjectLineOnce()
+    {
+        var context = new ChangeContext();
+        context.Graph.Events["one"] = Meeting("one", "singleInstance", "2026-12-01T07:00:00", "2026-12-01T08:00:00") with
+        {
+            Body = new("text", "Agenda\r\n\r\nПроект: X5"),
+            SingleValueExtendedProperties =
+            [
+                new(MeetingProject.IdPropertyId, Guid.NewGuid().ToString()),
+                new(MeetingProject.TypePropertyId, "Project"),
+                new(MeetingProject.NamePropertyId, "X5")
+            ]
+        };
+
+        _ = await context.Service.UpdateMeetingAsync(
+            new("one", null) { Description = "https://x5group.ktalk.ru/1\n\nПроект: X5\n\nПроект: X5" }, TestContext.Current.CancellationToken);
+
+        var update = Assert.Single(context.Graph.Updates).Update;
+        Assert.Equal(new("text", "https://x5group.ktalk.ru/1\n\nПроект: X5"), update.Body);
+    }
+
     [Theory]
     [InlineData("  #Sync  ", "#Sync", "#Sync")]
     [InlineData("", "", null)]
