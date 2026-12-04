@@ -64,7 +64,11 @@ internal static partial class MeetingText
     [GeneratedRegex(@"https://[^\s<>""']+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex LinkRegex();
 
-    // A run of underscores followed by the Teams heading, in English or in Russian
-    [GeneratedRegex(@"_{10,}\s*(?:Microsoft Teams|Собрание Microsoft Teams|Совещание Microsoft Teams)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    // A run of underscores followed by the Teams heading, in English or in Russian. A newer Teams block has no underscores:
+    // then the heading counts only when the link to the Teams meeting follows it, so a text that mentions Teams stays
+    [GeneratedRegex(
+        @"_{10,}\s*(?:Microsoft Teams|Собрание Microsoft Teams|Совещание Microsoft Teams)" +
+        @"|(?:Microsoft Teams(?:\s+meeting)?|(?:Собрание|Совещание)\s+Microsoft Teams)(?=[\s\S]{0,300}https://teams\.microsoft\.com/)",
+        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex TeamsBlockRegex();
 }
