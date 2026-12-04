@@ -26,7 +26,12 @@ internal sealed partial class CalendarService(
 
     private const int MaxAttendeeCount = 50;
 
-    internal async ValueTask<MeetingList> ListMeetingsAsync(string from, string to, CancellationToken cancellationToken)
+    internal ValueTask<MeetingList> ListMeetingsAsync(string from, string to, CancellationToken cancellationToken)
+        =>
+        ListMeetingsAsync(from, to, includeCancelled: false, cancellationToken);
+
+    // A cancelled meeting is left out unless asked for: it did not take place, so it is neither shown nor booked
+    internal async ValueTask<MeetingList> ListMeetingsAsync(string from, string to, bool includeCancelled, CancellationToken cancellationToken)
     {
         var graphToken = await GetGraphTokenAsync(cancellationToken).ConfigureAwait(false);
 
@@ -47,7 +52,7 @@ internal sealed partial class CalendarService(
             () => graphApi.GetEventsAsync(graphToken, fromUtc, toUtc, option.MaxListCount, cancellationToken)).ConfigureAwait(false);
 
         // A long list keeps only what is needed to see the schedule and to book the time: the model context is limited
-        var meetings = page.Value.Select(ToMeeting).ToArray();
+        var meetings = page.Value.Where(value => includeCancelled || value.IsCancelled is false).Select(ToMeeting).ToArray();
         var isCompact = meetings.Length > option.CompactListThreshold;
 
         return new(
