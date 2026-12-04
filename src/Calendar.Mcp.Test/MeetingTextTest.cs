@@ -27,7 +27,16 @@ public static class MeetingTextTest
         =>
         Assert.Null(MeetingText.WithoutLink("  https://telemost.yandex.ru/j/1  ", "https://telemost.yandex.ru/j/1"));
 
+    // The newer block of Teams: no line of underscores before the heading
+    private const string NewTeamsBlock =
+        "Microsoft Teams meeting Join: https://teams.microsoft.com/meet/3182378951756407?p=kiBAwlz2wKzLFYpn6g " +
+        "Meeting ID: 318 237 895 175 640 7 Passcode: W8UF9mB9 Help: https://aka.ms/JoinTeamsMeeting?omkt=en-US " +
+        "System reference: https://teams.microsoft.com/l/meetup-join/x";
+
     [Theory]
+    [InlineData("Проект: Internal IT (TimeSheet, KTU) " + NewTeamsBlock, "Проект: Internal IT (TimeSheet, KTU)")]
+    [InlineData("Plan. " + NewTeamsBlock, "Plan.")]
+    [InlineData("Созвон в Microsoft Teams, ссылку пришлю позже", "Созвон в Microsoft Teams, ссылку пришлю позже")]
     [InlineData("Agenda: plan\r\n\r\nПроект: Alpha\r\n\r\n" + TeamsBlock, "Agenda: plan\r\n\r\nПроект: Alpha")]
     [InlineData(TeamsBlock, null)]
     [InlineData("Обсудить план\n________________ Собрание Microsoft Teams Присоединиться", "Обсудить план")]
