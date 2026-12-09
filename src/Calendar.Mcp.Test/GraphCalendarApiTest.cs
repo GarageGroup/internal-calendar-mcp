@@ -219,4 +219,73 @@ public static class GraphCalendarApiTest
         Assert.Equal(HttpStatusCode.Forbidden, exception.StatusCode);
         Assert.Contains("ErrorAccessDenied", exception.Message, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public static async Task GetScheduleAsync_ExpectScheduleRequestInUtcAndParsedSchedules()
+    {
+        var handler = new FakeHttpMessageHandler(
+            static _ => FakeHttpMessageHandler.Json(
+                """
+                {
+                  "value": [
+                    {
+                      "scheduleId": "anna@example.com",
+                      "availabilityView": "0020",
+                      "scheduleItems": [
+                        {
+                          "isPrivate": false,
+                          "status": "busy",
+                          "subject": "Planning",
+                          "start": { "dateTime": "2026-12-10T07:00:00.0000000", "timeZone": "UTC" },
+                          "end": { "dateTime": "2026-12-10T08:00:00.0000000", "timeZone": "UTC" }
+                        }
+                      ],
+                      "workingHours": {
+                        "daysOfWeek": [ "monday", "friday" ],
+                        "startTime": "09:00:00.0000000",
+                        "endTime": "18:00:00.0000000",
+                        "timeZone": { "name": "Russian Standard Time" }
+                      }
+                    },
+                    { "scheduleId": "guest@other.example", "error": { "message": "Not found", "responseCode": "ErrorMailRecipientNotFound" } }
+                  ]
+                }
+                """));
+
+        var api = new GraphCalendarApi(new(handler), new("https://graph.example/v1.0/"));
+
+        var actual = await api.GetScheduleAsync(
+            "graph-token",
+            ["anna@example.com", "guest@other.example"],
+            new(2026, 12, 10, 0, 0, 0, DateTimeKind.Utc),
+            new(2026, 12, 11, 0, 0, 0, DateTimeKind.Utc),
+            TestContext.Current.CancellationToken);
+
+        var request = Assert.Single(handler.Requests);
+        Assert.Equal(HttpMethod.Post, request.Method);
+        Assert.Equal("Bearer graph-token", request.Authorization);
+        Assert.Equal("https://graph.example/v1.0/me/calendar/getSchedule", request.Uri.AbsoluteUri);
+        Assert.Contains("outlook.timezone=\"UTC\"", request.Headers, StringComparison.Ordinal);
+
+        using var body = JsonDocument.Parse(request.Body);
+        Assert.Equal(
+            ["anna@example.com", "guest@other.example"],
+            body.RootElement.GetProperty("schedules").EnumerateArray().Select(static item => item.GetString()));
+        Assert.Equal("2026-12-10T00:00:00", body.RootElement.GetProperty("startTime").GetProperty("dateTime").GetString());
+        Assert.Equal("UTC", body.RootElement.GetProperty("startTime").GetProperty("timeZone").GetString());
+        Assert.Equal("2026-12-11T00:00:00", body.RootElement.GetProperty("endTime").GetProperty("dateTime").GetString());
+        Assert.True(body.RootElement.GetProperty("availabilityViewInterval").GetInt32() > 0);
+
+        Assert.Equal(2, actual.Count);
+        Assert.Equal("anna@example.com", actual[0].ScheduleId);
+
+        var item = Assert.Single(actual[0].ScheduleItems!);
+        Assert.Equal("busy", item.Status);
+        Assert.Equal("Planning", item.Subject);
+        Assert.Equal("2026-12-10T07:00:00.0000000", item.Start?.DateTime);
+
+        Assert.Equal(["monday", "friday"], actual[0].WorkingHours?.DaysOfWeek);
+        Assert.Equal("Russian Standard Time", actual[0].WorkingHours?.TimeZone?.Name);
+        Assert.Equal("ErrorMailRecipientNotFound", actual[1].Error?.ResponseCode);
+    }
 }

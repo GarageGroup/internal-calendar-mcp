@@ -28,6 +28,9 @@ internal interface IGraphCalendarApi
     ValueTask<string?> GetMailboxTimeZoneAsync(string graphToken, CancellationToken cancellationToken);
 
     ValueTask<GraphProfile> GetMyProfileAsync(string graphToken, CancellationToken cancellationToken);
+
+    ValueTask<IReadOnlyList<GraphSchedule>> GetScheduleAsync(
+        string graphToken, IReadOnlyList<string> addresses, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken);
 }
 
 // Calls Microsoft Graph on behalf of the signed-in user. All times are requested and sent in UTC
@@ -228,6 +231,31 @@ internal sealed class GraphCalendarApi(HttpClient httpClient, Uri baseAddress) :
         return new(me ?? new(null, null, null, null), manager, reports?.Value ?? []);
     }
 
+    // The free and busy time of people of the organization. Calendars.ReadWrite of the user is enough:
+    // the details of a meeting are returned only as far as its owner shares them
+    public async ValueTask<IReadOnlyList<GraphSchedule>> GetScheduleAsync(
+        string graphToken, IReadOnlyList<string> addresses, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken)
+    {
+        using var request = CreateRequest(HttpMethod.Post, "me/calendar/getSchedule", graphToken);
+        request.Content = JsonContent.Create(
+            new GraphScheduleRequest(addresses, new(FormatUtc(fromUtc), "UTC"), new(FormatUtc(toUtc), "UTC"), ScheduleViewInterval),
+            options: SerializerOptions);
+
+        using var response = await httpClient.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        await EnsureSuccessAsync(response, cancellationToken).ConfigureAwait(false);
+
+        var page = await response.Content.ReadFromJsonAsync<GraphSchedulePage>(SerializerOptions, cancellationToken).ConfigureAwait(false);
+        return page?.Value ?? [];
+    }
+
+    // The availability view is not used, but Microsoft Graph requires a valid interval in minutes
+    private const int ScheduleViewInterval = 30;
+
+    private sealed record class GraphScheduleRequest(
+        IReadOnlyList<string> Schedules, GraphDateTime StartTime, GraphDateTime EndTime, int AvailabilityViewInterval);
+
+    private sealed record class GraphSchedulePage(List<GraphSchedule>? Value);
+
     private async ValueTask<T?> GetJsonAsync<T>(string relativeUri, string graphToken, CancellationToken cancellationToken)
     {
         using var request = CreateRequest(HttpMethod.Get, relativeUri, graphToken);
@@ -389,6 +417,34 @@ internal sealed record class GraphUser(string? DisplayName, string? Mail, string
 }
 
 internal sealed record class GraphProfile(GraphUser Me, GraphUser? Manager, IReadOnlyList<GraphUser> DirectReports);
+
+// The schedule of one mailbox: the address it was asked by, the time that is not free and the working hours
+internal sealed record class GraphSchedule
+{
+    public string? ScheduleId { get; init; }
+
+    public List<GraphScheduleItem>? ScheduleItems { get; init; }
+
+    public GraphWorkingHours? WorkingHours { get; init; }
+
+    // Set when the schedule of the mailbox could not be read, for example for an address outside the organization
+    public GraphScheduleError? Error { get; init; }
+}
+
+// Status: free, tentative, busy, oof, workingElsewhere or unknown
+internal sealed record class GraphScheduleItem(string? Status, GraphDateTime? Start, GraphDateTime? End)
+{
+    public string? Subject { get; init; }
+
+    public bool IsPrivate { get; init; }
+}
+
+// The time of day is '09:00:00.0000000' in the time zone of the mailbox
+internal sealed record class GraphWorkingHours(List<string>? DaysOfWeek, string? StartTime, string? EndTime, GraphTimeZoneName? TimeZone);
+
+internal sealed record class GraphTimeZoneName(string? Name);
+
+internal sealed record class GraphScheduleError(string? Message, string? ResponseCode);
 
 internal sealed record class GraphExtendedProperty(string Id, string? Value);
 
