@@ -49,6 +49,30 @@ internal sealed class CalendarTools(CalendarService calendarService)
         =>
         await RunAsync(() => calendarService.FindPeopleAsync(text, cancellationToken)).ConfigureAwait(false);
 
+    [McpServerTool(Name = "get_schedule", Title = "Free and busy time of people", ReadOnly = true, Destructive = false, Idempotent = true, OpenWorld = false)]
+    [Description(
+        "Returns when people of the organization are not free within a period, and when all of them are free at once. " +
+        "For every person: 'status' is the strongest status within the whole period (free, tentative, busy, oof - out of office, " +
+        "workingElsewhere, or unknown when the schedule is not available: then 'error' is set), 'workingHours' are the working days and hours, " +
+        "'items' are the intervals that are not free with their status and, only when the person shares it, the title. " +
+        "'freeSlots' are the intervals within the period when every person with a known schedule is free and in the working hours, " +
+        "not shorter than 'duration'. Times are returned in the time zone of the user's Outlook with the offset; 'timeZone' names it. " +
+        "The details of meetings of other people (attendees, place, text) are not available.")]
+    public async Task<ScheduleResult> GetScheduleAsync(
+        [Description("Email addresses of the people from find_people, or 'me' for the user. From 1 to 20")]
+        string[] people,
+        [Description("Start of the period in ISO 8601, for example 2026-12-01T00:00:00. Without an offset it is the time of the user's Outlook time zone")]
+        string from,
+        [Description("End of the period in ISO 8601. Must be later than 'from', at most 31 days after it")]
+        string to,
+        [Description("Length of the meeting to find a time for, in minutes: shorter free intervals are left out of 'freeSlots'. 30 by default")]
+        int? duration = null,
+        [Description("Optional time zone of 'from' and 'to' without an offset, for example Europe/Moscow. Leave empty for the time zone of the user's Outlook")]
+        string? timeZone = null,
+        CancellationToken cancellationToken = default)
+        =>
+        await RunAsync(() => calendarService.GetScheduleAsync(new(people, from, to, duration, timeZone), cancellationToken)).ConfigureAwait(false);
+
     [McpServerTool(Name = "update_meeting", Title = "Change a meeting", ReadOnly = false, Destructive = false, Idempotent = true, OpenWorld = true)]
     [Description(
         "Changes a meeting the user organizes: one meeting (scope 'occurrence', also one meeting of a series) or a whole series (scope 'series'). " +

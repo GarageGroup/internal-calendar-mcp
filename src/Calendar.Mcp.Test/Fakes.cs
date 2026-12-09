@@ -133,6 +133,19 @@ internal sealed class FakeGraphCalendarApi : IGraphCalendarApi
         =>
         ValueTask.FromResult(Profile);
 
+    public List<GraphSchedule> Schedules { get; set; } = [];
+
+    public List<(IReadOnlyList<string> Addresses, DateTime FromUtc, DateTime ToUtc)> ScheduleCalls { get; } = [];
+
+    public ValueTask<IReadOnlyList<GraphSchedule>> GetScheduleAsync(
+        string graphToken, IReadOnlyList<string> addresses, DateTime fromUtc, DateTime toUtc, CancellationToken cancellationToken)
+    {
+        ScheduleCalls.Add((addresses, fromUtc, toUtc));
+        return Failure is null
+            ? ValueTask.FromResult<IReadOnlyList<GraphSchedule>>(Schedules)
+            : ValueTask.FromException<IReadOnlyList<GraphSchedule>>(Failure);
+    }
+
     public string? MailboxTimeZone { get; set; }
 
     public Exception? MailboxTimeZoneFailure { get; set; }

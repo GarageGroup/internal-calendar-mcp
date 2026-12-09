@@ -19,6 +19,7 @@ MCP-сервер календаря Outlook для агента Telegram-бот�
 | `list_meetings` | Встречи за период (до 62 дней, до 300 встреч). Больше 50 встреч — короткий формат без участников, места и текста. Участники — только имена, без самого пользователя. Отменённые встречи — только с `includeCancelled` | `GET /me/calendarView` | нет |
 | `get_meeting` | Карточка одной встречи: время с часовым поясом, организатор, участники с ответами (без организатора), ответ пользователя, текст без служебного блока Teams, ссылка на звонок (Teams или Телемост, Zoom, Skype, Meet из текста), ссылка Outlook, проект, комментарий для списания; для встречи из серии — правило повтора и даты начала и окончания серии | `GET /me/events/{id}` | нет |
 | `get_my_profile` | Должность и отдел пользователя, его руководитель и подчинённые с отделами: по ним бот выбирает проект встречи по правилам компании | `GET /me`, `/me/manager`, `/me/directReports` | нет |
+| `get_schedule` | Занятость людей за период (до 20 человек, до 31 дня): по каждому — самый сильный статус за период (`free`, `tentative`, `busy`, `oof`, `workingElsewhere`, `unknown`), рабочее время и интервалы, когда он не свободен; тема — только если человек её открыл. `freeSlots` — время, когда все свободны и у каждого рабочее время, не короче `duration` минут. По нему бот показывает расписание коллег, подбирает время встречи и ставит значок занятости участникам в карточке подтверждения | `POST /me/calendar/getSchedule` | нет |
 | `find_people` | Поиск сотрудников по имени, фамилии или началу адреса. Кириллица ищется и в латинских вариантах написания, а при неудаче — по основе фамилии | `GET /users?$search` | нет |
 | `create_meeting` | Создаёт встречу или серию (daily, weekdays, weekly, monthly; до даты или N раз), по умолчанию со ссылкой Teams, рассылает приглашения | `POST /me/events` | да |
 | `update_meeting` | Меняет встречу или всю серию: время, тему, текст, место, Teams, участников, проект, дни и окончание серии | `PATCH /me/events/{id}` | да |
@@ -49,7 +50,7 @@ MCP-сервер календаря Outlook для агента Telegram-бот�
 (по умолчанию `<ClientId>` и `api://<ClientId>`) клиентом из `Calendar:AllowedClientIds`
 (по умолчанию сам `ClientId`). Токены v1 и v2 принимаются оба.
 
-Права Graph приложения (delegated, с admin consent): `Calendars.ReadWrite`, `User.ReadBasic.All`, `User.Read.All`,
+Права Graph приложения (delegated, с admin consent): `Calendars.ReadWrite` (его же хватает для занятости коллег в `get_schedule`), `User.ReadBasic.All`, `User.Read.All`,
 (должность и отдел в поиске людей), `MailboxSettings.Read` (часовой пояс Outlook пользователя: в нём встречи создаются и показываются; без права — `Calendar:TimeZoneId`).
 
 Сервер и бот используют одно App Registration — то, через которое пользователи входят в бота. Бот берёт токен на это же приложение, сервер обменивает его на Graph.
@@ -110,6 +111,7 @@ dotnet run --urls http://localhost:5080
 "Agent__Tools__1__NoConfirmationOperations__1": "find_people",
 "Agent__Tools__1__NoConfirmationOperations__2": "get_meeting",
 "Agent__Tools__1__NoConfirmationOperations__3": "get_my_profile",
+"Agent__Tools__1__NoConfirmationOperations__4": "get_schedule",
 "Agent__Tools__1__IsOptional": "true"
 ```
 
