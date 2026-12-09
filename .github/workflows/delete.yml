@@ -1,0 +1,41 @@
+name: Delete Release Artifact
+
+on:
+  release:
+    types: [deleted]
+
+permissions:
+  contents: write
+
+jobs:
+  delete:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+      - name: Delete artifact from Azure Blob Storage
+        uses: azure/cli@v3
+        env:
+          VERSION: ${{ github.event.release.tag_name }}
+          ARTIFACT_NAME: ${{ vars.AZURE_ARTIFACT_NAME }}
+          ARTIFACT_CONTAINER: ${{ vars.AZURE_ARTIFACT_CONTAINER_NAME }}
+          ARTIFACT_ACCOUNT: ${{ vars.AZURE_ARTIFACT_ACCOUNT_NAME }}
+          ARTIFACT_ACCOUNT_KEY: ${{ secrets.AZURE_ACCOUNT_KEY_ARTIFACT }}
+        with:
+          inlineScript: |
+            blob_name="${ARTIFACT_NAME}-${VERSION}.zip"
+            exists="$(az storage blob exists --name "$blob_name" --container-name "$ARTIFACT_CONTAINER" --account-name "$ARTIFACT_ACCOUNT" --account-key "$ARTIFACT_ACCOUNT_KEY" --query exists --output tsv --only-show-errors)"
+            if [[ "$exists" == true ]]; then
+              az storage blob delete --name "$blob_name" --container-name "$ARTIFACT_CONTAINER" --account-name "$ARTIFACT_ACCOUNT" --account-key "$ARTIFACT_ACCOUNT_KEY" --only-show-errors
+            else
+              echo "Blob $blob_name was not found; skipping."
+            fi
+      - name: Delete repository tag
+        env:
+          TAG_NAME: ${{ github.event.release.tag_name }}
+        run: |
+          if git ls-remote --exit-code --tags origin "refs/tags/$TAG_NAME" >/dev/null 2>&1; then
+            git push origin ":refs/tags/$TAG_NAME"
+          else
+            echo "Tag '$TAG_NAME' was not found; skipping."
+          fi
