@@ -10,8 +10,8 @@ on:
         default: Test
         options: [Test, Prod]
       version:
-        description: Release tag, for example v1.0.0
-        required: true
+        description: Release tag, for example v1.2.3. Empty means the latest release tag of the selected branch or the selected tag itself
+        required: false
         type: string
 
 permissions:
@@ -19,18 +19,43 @@ permissions:
   contents: read
 
 jobs:
-  validate:
+  resolve:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
-      - name: Validate version
+      - name: Checkout repository
+        uses: actions/checkout@v6
+        with:
+          # The whole history with tags is needed to find the latest release tag of the selected branch
+          fetch-depth: 0
+          fetch-tags: true
+      - name: Resolve version
+        id: version
         env:
           VERSION: ${{ inputs.version }}
-        run: '[[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || { echo "Unexpected version: $VERSION" >&2; exit 1; }'
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          if [[ -z "$VERSION" ]]; then
+            if [[ "$REF_TYPE" == 'tag' ]]; then
+              VERSION="$REF_NAME"
+            else
+              VERSION="$(git describe --tags --abbrev=0 --match 'v[0-9]*' HEAD)" || { echo "No release tag is reachable from '$REF_NAME'" >&2; exit 1; }
+              if [[ "$(git rev-parse "$VERSION^{commit}")" != "$(git rev-parse HEAD)" ]]; then
+                echo "::notice::'$REF_NAME' has commits after $VERSION. They are not released and will not be deployed."
+              fi
+            fi
+          fi
+          [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]] || { echo "Unexpected version: $VERSION" >&2; exit 1; }
+          git rev-parse --verify --quiet "refs/tags/$VERSION" >/dev/null || { echo "Release tag '$VERSION' was not found" >&2; exit 1; }
+          echo "Deploying $VERSION"
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   deploy:
-    needs: validate
+    needs: resolve
     uses: ./.github/workflows/deploy-release.yml
     with:
       environment: ${{ inputs.environment }}
-      version: ${{ inputs.version }}
+      version: ${{ needs.resolve.outputs.version }}
     secrets: inherit
