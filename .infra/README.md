@@ -6,6 +6,7 @@
 push / pull request ──► build.yml   сборка, тесты, проверка Bicep и скриптов
 Release (тег vX.Y.Z) ──► publish.yml архив в Blob Storage ──► выкатка на Test
 вручную             ──► deploy.yml  выкатка релиза на Test или Prod
+удаление Release    ──► delete.yml  удаление архива из Blob Storage и Git-тега
 вручную             ──► install.yml создание Web App, federated credential, APIM, настройки
 ```
 
