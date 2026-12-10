@@ -15,7 +15,7 @@ internal sealed class GraphThrottlingHandler : DelegatingHandler
     internal const int MaxRetryCount = 3;
 
     // A longer wait does not fit into the time of one tool call: such an answer is returned without a retry
-    internal static readonly TimeSpan MaxDelay = TimeSpan.FromSeconds(5);
+    internal static readonly TimeSpan MaxDelay = TimeSpan.FromSeconds(10);
 
     // The requests refused together would come back together without a random addition to the wait
     internal static readonly TimeSpan MaxJitter = TimeSpan.FromMilliseconds(500);

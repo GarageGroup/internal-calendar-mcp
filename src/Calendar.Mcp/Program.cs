@@ -65,12 +65,12 @@ static HttpClient CreateHttpClient()
         Timeout = TimeSpan.FromSeconds(30)
     };
 
-// The timeout covers a request with its retries
+// The timeout covers a request with its retries: three waits of up to ten seconds and the requests themselves
 static HttpClient CreateGraphHttpClient(ILogger logger)
     =>
     new(new GraphThrottlingHandler(CreateHttpHandler(), logger))
     {
-        Timeout = TimeSpan.FromSeconds(30)
+        Timeout = TimeSpan.FromSeconds(60)
     };
 
 static SocketsHttpHandler CreateHttpHandler()
