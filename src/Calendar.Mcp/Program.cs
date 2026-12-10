@@ -8,8 +8,19 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Console;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// A record takes one line with the time in UTC: App Service sends every line of the console to the log as a separate record
+builder.Logging.AddSimpleConsole(static console =>
+{
+    console.SingleLine = true;
+    console.ColorBehavior = LoggerColorBehavior.Disabled;
+    console.TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fff'Z' ";
+    console.UseUtcTimestamp = true;
+});
 
 var option = CalendarMcpOptionReader.Read(builder.Configuration);
 
@@ -20,7 +31,8 @@ builder.Services
     .AddSingleton<IUserTokenAccessor, HttpUserTokenAccessor>()
     .AddSingleton<IOboTokenClient>(static serviceProvider => CreateOboTokenClient(serviceProvider.GetRequiredService<CalendarMcpOption>()))
     .AddSingleton<IGraphCalendarApi>(static serviceProvider => new GraphCalendarApi(
-        CreateHttpClient(), serviceProvider.GetRequiredService<CalendarMcpOption>().GraphBaseAddress))
+        CreateGraphHttpClient(serviceProvider.GetRequiredService<ILogger<GraphThrottlingHandler>>()),
+        serviceProvider.GetRequiredService<CalendarMcpOption>().GraphBaseAddress))
     .AddSingleton<IUserTimeZoneProvider, GraphUserTimeZoneProvider>()
     .AddScoped<CalendarService>();
 
@@ -48,9 +60,24 @@ app.Run();
 
 static HttpClient CreateHttpClient()
     =>
-    new(new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5) })
+    new(CreateHttpHandler())
     {
         Timeout = TimeSpan.FromSeconds(30)
+    };
+
+// The timeout covers a request with its retries: three waits of up to ten seconds and the requests themselves
+static HttpClient CreateGraphHttpClient(ILogger logger)
+    =>
+    new(new GraphThrottlingHandler(CreateHttpHandler(), logger))
+    {
+        Timeout = TimeSpan.FromSeconds(60)
+    };
+
+static SocketsHttpHandler CreateHttpHandler()
+    =>
+    new()
+    {
+        PooledConnectionLifetime = TimeSpan.FromMinutes(5)
     };
 
 static OboTokenClient CreateOboTokenClient(CalendarMcpOption option)

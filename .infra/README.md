@@ -20,7 +20,7 @@ Release (тег vX.Y.Z) ──► publish.yml архив в Blob Storage ──�
 
 | Шаг | Что делает | Права deployment App Registration |
 | --- | --- | --- |
-| `infrastructure` | Web App (Linux, .NET 10) на существующем App Service Plan бота и UAMI сервера (`main.bicep`) | `Contributor` на Resource Group |
+| `infrastructure` | Web App (Linux, .NET 10) на существующем App Service Plan бота, UAMI сервера и отправка логов в Log Analytics (`main.bicep`) | `Contributor` на Resource Group |
 | `federated_credential` | Регистрирует UAMI как federated credential приложения входа бота: сервер меняет токен пользователя на Graph без секрета | Владелец приложения входа бота |
 | `settings` | `Calendar__TenantId`, `Calendar__ClientId`, `Calendar__ManagedIdentityClientId`, `Calendar__TimeZoneId` | `Contributor` на Resource Group |
 | `apim` | Backend, MCP-сервер (`type: mcp`) и политика `validate-azure-ad-token` в общем APIM | `API Management Service Contributor` на APIM |
@@ -66,12 +66,28 @@ Release (тег vX.Y.Z) ──► publish.yml архив в Blob Storage ──�
 | `APP_SERVICE_PLAN_NAME` | Существующий App Service Plan бота |
 | `WEB_APP_NAME` | Web App сервера |
 | `MANAGED_IDENTITY_NAME` | UAMI сервера |
+| `LOG_ANALYTICS_WORKSPACE_NAME` | Необязательно: существующий Log Analytics workspace в Resource Group бота, куда уходят логи сервера. Если не задан, логи не собираются |
 | `AGENT_SIGN_IN_CLIENT_ID` | Client ID приложения входа бота |
 | `CALENDAR_TIME_ZONE_ID` | Необязательно: пояс пользователя без пояса в Outlook, по умолчанию `Europe/Moscow` |
 | `APIM_SUBSCRIPTION_ID` | Подписка общего APIM |
 | `APIM_RESOURCE_GROUP_NAME` | Resource Group общего APIM |
 | `APIM_SERVICE_NAME` | Общий APIM |
 | `APIM_API_PATH` | Необязательно: путь сервера в APIM, по умолчанию `calendar-mcp` |
+
+## Логи
+
+Сервер пишет лог в консоль, по одной строке на запись. App Service сам его нигде не хранит: чтобы логи собирались,
+задайте `LOG_ANALYTICS_WORKSPACE_NAME` и запустите `install.yml` с шагом `infrastructure`. Тогда консоль сервера,
+HTTP-запросы и события платформы уходят в этот workspace. Первые записи появляются через несколько минут.
+
+Предупреждения и ошибки сервера, например отказы Microsoft Graph и повторы после ответа 429:
+
+```kusto
+AppServiceConsoleLogs
+| where _ResourceId endswith "/sites/<WEB_APP_NAME>"
+| where ResultDescription has_any ("warn:", "fail:", "crit:")
+| order by TimeGenerated desc
+```
 
 ## Доступы и значения настроек
 

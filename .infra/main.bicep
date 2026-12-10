@@ -14,6 +14,9 @@ param webAppName string
 @description('User-assigned identity of the server: it is registered as a federated credential of the sign-in application')
 param managedIdentityName string
 
+@description('Existing Log Analytics workspace of the Resource Group for the logs of the server. Empty: the logs are not collected.')
+param logAnalyticsWorkspaceName string = ''
+
 var tags = {
   application: 'garage-calendar-mcp'
   environment: environmentName
@@ -53,6 +56,33 @@ resource webApp 'Microsoft.Web/sites@2024-04-01' = {
       http20Enabled: true
       healthCheckPath: '/health'
     }
+  }
+}
+
+resource workspace 'Microsoft.OperationalInsights/workspaces@2023-09-01' existing = if (!empty(logAnalyticsWorkspaceName)) {
+  name: logAnalyticsWorkspaceName
+}
+
+// The server writes its log to the console. Without this setting App Service does not keep it anywhere
+resource diagnostics 'Microsoft.Insights/diagnosticSettings@2021-05-01-preview' = if (!empty(logAnalyticsWorkspaceName)) {
+  name: 'logs-to-workspace'
+  scope: webApp
+  properties: {
+    workspaceId: workspace.id
+    logs: [
+      {
+        category: 'AppServiceConsoleLogs'
+        enabled: true
+      }
+      {
+        category: 'AppServiceHTTPLogs'
+        enabled: true
+      }
+      {
+        category: 'AppServicePlatformLogs'
+        enabled: true
+      }
+    ]
   }
 }
 
