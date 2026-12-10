@@ -5,6 +5,9 @@ set -euo pipefail
 # The App Service Plan must exist: the server shares it with the bot. A Web App must be in the region of its plan,
 # so the region is taken from the plan.
 #
+# LOG_ANALYTICS_WORKSPACE_NAME is optional: an existing workspace of the Resource Group that gets the logs of the server.
+# Without it the logs are not collected.
+#
 # The names of the resources are written into GITHUB_OUTPUT when it is set.
 
 : "${AZURE_SUBSCRIPTION_ID:?Missing AZURE_SUBSCRIPTION_ID}"
@@ -33,6 +36,7 @@ if [[ "${DEPLOY_INFRASTRUCTURE:-true}" == 'true' ]]; then
       appServicePlanName="$APP_SERVICE_PLAN_NAME" \
       webAppName="$WEB_APP_NAME" \
       managedIdentityName="$MANAGED_IDENTITY_NAME" \
+      logAnalyticsWorkspaceName="${LOG_ANALYTICS_WORKSPACE_NAME:-}" \
     --output none --only-show-errors
 fi
 

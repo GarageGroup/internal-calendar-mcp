@@ -610,6 +610,19 @@ public static class CalendarServiceTest
     }
 
     [Fact]
+    public static async Task ListMeetingsAsync_GraphThrottlesAfterRetries_ExpectCalendarRequestExceptionThatForbidsRepeating()
+    {
+        var context = new ServiceContext();
+        context.Graph.Failure = new GraphApiException(HttpStatusCode.TooManyRequests, "throttled");
+
+        var exception = await Assert.ThrowsAsync<CalendarRequestException>(
+            async () => await context.Service.ListMeetingsAsync("2026-12-01T00:00", "2026-12-02T00:00", TestContext.Current.CancellationToken));
+
+        Assert.Equal(CalendarService.ThrottledMessage, exception.Message);
+        Assert.Contains("has NOT been done", exception.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public static async Task ListMeetingsAsync_GraphFailsWithServerError_ExpectGraphApiException()
     {
         var context = new ServiceContext();

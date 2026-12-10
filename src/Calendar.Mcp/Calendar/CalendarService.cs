@@ -300,7 +300,22 @@ internal sealed partial class CalendarService(
             logger.LogWarning(exception, "Microsoft Graph has rejected the calendar request");
             throw new CalendarRequestException(exception.Message);
         }
+        catch (GraphApiException exception) when (exception.StatusCode is HttpStatusCode.TooManyRequests)
+        {
+            // The request has been retried already, so the model must not repeat it at once
+            logger.LogWarning(exception, "Microsoft Graph has throttled the request and the retries have not helped");
+            throw new CalendarRequestException(ThrottledMessage);
+        }
+        catch (GraphApiException exception)
+        {
+            logger.LogError(exception, "Microsoft Graph has failed with the status {status}", (int)exception.StatusCode);
+            throw;
+        }
     }
+
+    internal const string ThrottledMessage =
+        "Microsoft 365 is limiting the requests to the mailbox of the user right now. This operation has NOT been done. " +
+        "Do not call it again in this answer. Tell the user that it was not done and can be repeated in a minute.";
 
     private Meeting ToMeeting(GraphEvent value)
     {
