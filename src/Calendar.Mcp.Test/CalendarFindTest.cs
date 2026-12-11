@@ -32,6 +32,38 @@ public static class CalendarFindTest
     }
 
     [Fact]
+    public static async Task GetMeetingAsync_CorruptIdButStart_ExpectMeetingFoundByStart()
+    {
+        var context = new FindContext();
+        context.Graph.Page = new() { Value = [Meeting("test", "Тестовая встреча", "2026-12-14T12:00:00")] };
+
+        // Microsoft Graph answers so to an id that looks like an id but is not one of the mailbox
+        context.Graph.GetEventOverride = id => context.Graph.Page.Value.Find(value => value.Id == id)
+            ?? throw new GraphApiException(HttpStatusCode.InternalServerError, "Data is corrupt.") { ErrorCode = "ErrorCorruptData" };
+
+        var actual = await context.Service.GetMeetingAsync(
+            new("AAMk-changed", "2026-12-14T15:00:00+03:00", "Тестовая встреча"), TestContext.Current.CancellationToken);
+
+        Assert.Equal("test", actual.Id);
+        _ = Assert.Single(context.Graph.ListCalls);
+    }
+
+    [Fact]
+    public static async Task GetMeetingAsync_ServerErrorOfOtherKind_ExpectNoSearchByStart()
+    {
+        var context = new FindContext();
+        context.Graph.Page = new() { Value = [Meeting("test", "Тестовая встреча", "2026-12-14T12:00:00")] };
+
+        context.Graph.GetEventOverride = static _ => throw new GraphApiException(HttpStatusCode.InternalServerError, "The service has failed.");
+
+        _ = await Assert.ThrowsAsync<GraphApiException>(
+            async () => await context.Service.GetMeetingAsync(
+                new("AAMk-changed", "2026-12-14T15:00:00+03:00", "Тестовая встреча"), TestContext.Current.CancellationToken));
+
+        Assert.Empty(context.Graph.ListCalls);
+    }
+
+    [Fact]
     public static async Task GetMeetingAsync_NoIdTitlePart_ExpectMeetingFoundByPartOfTitle()
     {
         var context = new FindContext();

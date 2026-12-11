@@ -311,7 +311,10 @@ internal sealed class GraphCalendarApi(HttpClient httpClient, Uri baseAddress) :
         {
         }
 
-        throw new GraphApiException(response.StatusCode, $"Microsoft Graph has returned {(int)response.StatusCode} {code}: {message}");
+        throw new GraphApiException(response.StatusCode, $"Microsoft Graph has returned {(int)response.StatusCode} {code}: {message}")
+        {
+            ErrorCode = code
+        };
     }
 
     private sealed record class GraphErrorResponse(GraphError? Error);
@@ -322,6 +325,9 @@ internal sealed class GraphCalendarApi(HttpClient httpClient, Uri baseAddress) :
 internal sealed class GraphApiException(HttpStatusCode statusCode, string message) : Exception(message)
 {
     public HttpStatusCode StatusCode { get; } = statusCode;
+
+    // The 'code' of the error in the answer of Microsoft Graph, for example ErrorCorruptData; null when the answer has none
+    public string? ErrorCode { get; init; }
 }
 
 internal sealed record class GraphEventPage

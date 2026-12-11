@@ -14,7 +14,16 @@ partial class CalendarService
 {
     private const int MaxMeetingsAtOneStart = 50;
 
+    private const string CorruptDataErrorCode = "ErrorCorruptData";
+
     private static readonly string[] CancelledPrefixes = ["Canceled:", "Cancelled:", "Отменено:", "Отменена:"];
+
+    // Microsoft Graph rejects an id the model has changed with 400 or 404, and with 500 ErrorCorruptData
+    // when the changed id still looks like an id
+    private static bool IsUnknownId(GraphApiException exception)
+        =>
+        exception.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound ||
+        exception is { StatusCode: HttpStatusCode.InternalServerError, ErrorCode: CorruptDataErrorCode };
 
     private async ValueTask<GraphEvent> FindEventAsync(string graphToken, MeetingLocator locator, CancellationToken cancellationToken)
     {
@@ -27,7 +36,7 @@ partial class CalendarService
             {
                 return await graphApi.GetEventAsync(graphToken, id, cancellationToken).ConfigureAwait(false);
             }
-            catch (GraphApiException exception) when (hasStart && exception.StatusCode is HttpStatusCode.BadRequest or HttpStatusCode.NotFound)
+            catch (GraphApiException exception) when (hasStart && IsUnknownId(exception))
             {
                 logger.LogDebugUnknownId(exception);
             }
